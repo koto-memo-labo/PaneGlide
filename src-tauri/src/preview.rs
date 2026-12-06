@@ -42,7 +42,7 @@ pub enum FilePreview {
 }
 
 /// バイト列を RFC 4648 標準 Base64 文字列にエンコードする
-fn encode_base64(input: &[u8]) -> String {
+pub(crate) fn encode_base64(input: &[u8]) -> String {
     if input.is_empty() {
         return String::new();
     }

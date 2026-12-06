@@ -335,3 +335,18 @@ export interface ToastMessage {
   message: string;
   variant: ToastVariant;
 }
+
+/** ファイル・フォルダのアイコン表示カテゴリ */
+export type FileIconKind =
+  | "folder"
+  | "image"
+  | "pdf"
+  | "text"
+  | "code"
+  | "spreadsheet"
+  | "document"
+  | "presentation"
+  | "archive"
+  | "video"
+  | "audio"
+  | "generic";

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { useAppIcons } from "../hooks/useAppIcons";
 import { FileEntry } from "../types/file";
 import { FilePreview } from "../types/preview";
+import { isAppBundle, resolveFileIconKind } from "../utils/fileIcon";
 import { formatBytes, formatModified, getFileKind } from "../utils/format";
+import { FileEntryIcon } from "./FileEntryIcon";
 
 interface QuickPreviewModalProps {
   entry: FileEntry;
@@ -30,21 +33,26 @@ function createPdfObjectUrl(base64: string): string {
 /** 基本情報のメタデータテーブルを描画する補助コンポーネント */
 function EntryMetadataCard({
   entry,
-  icon,
+  nativeIconUrl,
   message,
   onOpenWithDefaultApp,
 }: {
   entry: FileEntry;
-  icon: string;
+  nativeIconUrl: string | null;
   message: string;
   onOpenWithDefaultApp: (entry: FileEntry) => void;
 }) {
   const formattedDate = formatModified(entry.modified);
+  const iconKind = resolveFileIconKind(entry.name, entry.is_dir);
 
   return (
     <div className="quick-preview-unsupported">
       <div className="quick-preview-unsupported-icon" aria-hidden="true">
-        {icon}
+        <FileEntryIcon
+          kind={iconKind}
+          size={48}
+          nativeIconUrl={nativeIconUrl}
+        />
       </div>
       <p className="quick-preview-unsupported-message">{message}</p>
 
@@ -164,6 +172,16 @@ export function QuickPreviewModal({
   }, [entry.path]);
 
   const formattedDate = formatModified(entry.modified);
+  const iconKind = resolveFileIconKind(entry.name, entry.is_dir);
+  const appIconTargets = useMemo(
+    () =>
+      isAppBundle(entry.name, entry.is_dir)
+        ? [{ path: entry.path, modified: entry.modified }]
+        : [],
+    [entry.path, entry.name, entry.is_dir, entry.modified],
+  );
+  const appIcons = useAppIcons(appIconTargets);
+  const nativeIconUrl = appIcons.get(entry.path) ?? null;
   const footerSummaryParts = [
     getFileKind(entry),
     ...(entry.is_dir ? [] : [formatBytes(entry.size)]),
@@ -202,7 +220,11 @@ export function QuickPreviewModal({
         <header className="quick-preview-header">
           <div className="quick-preview-title-group">
             <span className="quick-preview-title-icon" aria-hidden="true">
-              {entry.is_dir ? "📁" : "📄"}
+              <FileEntryIcon
+                kind={iconKind}
+                size={16}
+                nativeIconUrl={nativeIconUrl}
+              />
             </span>
             <h2
               id="quick-preview-title"
@@ -264,7 +286,7 @@ export function QuickPreviewModal({
           ) : error !== null ? (
             <EntryMetadataCard
               entry={entry}
-              icon={entry.is_dir ? "📁" : "⚠️"}
+              nativeIconUrl={nativeIconUrl}
               message={error}
               onOpenWithDefaultApp={onOpenWithDefaultApp}
             />
@@ -290,7 +312,7 @@ export function QuickPreviewModal({
             imageLoadFailed ? (
               <EntryMetadataCard
                 entry={entry}
-                icon="🖼️"
+                nativeIconUrl={nativeIconUrl}
                 message="この画像はプレビュー表示できませんでした"
                 onOpenWithDefaultApp={onOpenWithDefaultApp}
               />
@@ -308,7 +330,7 @@ export function QuickPreviewModal({
             pdfError !== null ? (
               <EntryMetadataCard
                 entry={entry}
-                icon="⚠️"
+                nativeIconUrl={nativeIconUrl}
                 message={pdfError}
                 onOpenWithDefaultApp={onOpenWithDefaultApp}
               />
@@ -326,7 +348,7 @@ export function QuickPreviewModal({
           ) : (
             <EntryMetadataCard
               entry={entry}
-              icon={preview.is_dir || entry.is_dir ? "📁" : "📄"}
+              nativeIconUrl={nativeIconUrl}
               message={preview.reason}
               onOpenWithDefaultApp={onOpenWithDefaultApp}
             />

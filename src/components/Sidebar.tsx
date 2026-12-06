@@ -1,4 +1,5 @@
-import { MouseEvent, useEffect, useRef } from "react";
+import { MouseEvent, useEffect, useMemo, useRef } from "react";
+import { useAppIcons } from "../hooks/useAppIcons";
 import { ExternalDropIndicatorInfo } from "../types/dnd";
 import {
   QuickAccessEntry,
@@ -9,8 +10,10 @@ import {
   VolumeInfo,
   VolumeKind,
 } from "../types/file";
+import { isAppBundle } from "../utils/fileIcon";
 import { normalizePath } from "../utils/path";
 import { ExternalDropIndicator } from "./ExternalDropIndicator";
+import { FileEntryIcon } from "./FileEntryIcon";
 import { InlineRenameInput } from "./InlineRenameInput";
 import { QuickAccessIcon } from "./QuickAccessIcon";
 
@@ -38,16 +41,111 @@ interface SidebarProps {
   onRenameCancel: () => void;
 }
 
-/** 外部ストレージ種別ごとの表示アイコンを返す */
-function getVolumeIcon(kind: VolumeKind): string {
+/** 外部ストレージ種別ごとのインライン SVG アイコンを描画する */
+function VolumeIcon({ kind }: { kind: VolumeKind }) {
   switch (kind) {
     case "external":
-      return "💾";
+      return (
+        <svg
+          className="sidebar-volume-icon"
+          viewBox="0 0 16 16"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="2.5" y="3.25" width="11" height="9.5" rx="1.5" />
+          <path d="M2.5 9.5H13.5" />
+          <circle cx="10.75" cy="11.15" r="0.65" fill="currentColor" stroke="none" />
+        </svg>
+      );
     case "diskImage":
-      return "💿";
+      return (
+        <svg
+          className="sidebar-volume-icon"
+          viewBox="0 0 16 16"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="5.5" />
+          <circle cx="8" cy="8" r="1.65" />
+          <path d="M5.25 4.75A4.25 4.25 0 0 1 8 3.75" />
+        </svg>
+      );
     case "network":
-      return "🌐";
+      return (
+        <svg
+          className="sidebar-volume-icon"
+          viewBox="0 0 16 16"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="5.5" />
+          <path d="M2.75 8H13.25" />
+          <ellipse cx="8" cy="8" rx="2.5" ry="5.5" />
+        </svg>
+      );
   }
+}
+
+/** フォルダ階層ツリーのルートノード用インライン SVG アイコンを描画する */
+function TreeRootIcon({ isRootDisk }: { isRootDisk: boolean }) {
+  if (isRootDisk) {
+    return (
+      <svg
+        className="tree-root-icon"
+        viewBox="0 0 16 16"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="2.25" y="3.5" width="11.5" height="9" rx="1.5" />
+        <path d="M2.25 9.25H13.75" />
+        <path d="M5 10.9H7.5" />
+        <circle cx="11" cy="10.9" r="0.65" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      className="tree-root-icon"
+      viewBox="0 0 16 16"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.25 7.5L8 2.5L13.75 7.5" />
+      <path d="M3.75 6.25V13C3.75 13.41 4.09 13.75 4.5 13.75H11.5C11.91 13.75 12.25 13.41 12.25 13V6.25" />
+      <path d="M6.5 13.75V9.75C6.5 9.34 6.84 9 7.25 9H8.75C9.16 9 9.5 9.34 9.5 9.75V13.75" />
+    </svg>
+  );
 }
 
 interface TreeNodeProps {
@@ -64,6 +162,7 @@ interface TreeNodeProps {
   contextTarget: SidebarContextMenuTarget | null;
   renamingTarget: SidebarRenameTarget | null;
   activeDropTargetKey: string | null;
+  appIcons: ReadonlyMap<string, string>;
   onNavigate: (path: string) => void;
   onToggleExpand: (path: string) => void;
   onItemContextMenu: (
@@ -89,6 +188,7 @@ function TreeNode({
   contextTarget,
   renamingTarget,
   activeDropTargetKey,
+  appIcons,
   onNavigate,
   onToggleExpand,
   onItemContextMenu,
@@ -180,7 +280,16 @@ function TreeNode({
           </button>
         )}
         <span className="tree-icon" aria-hidden="true">
-          {isExpanded && !hasNoChildren ? "📂" : "📁"}
+          {isRoot ? (
+            <TreeRootIcon isRootDisk={path === "/"} />
+          ) : (
+            <FileEntryIcon
+              kind="folder"
+              size={15}
+              isOpen={isExpanded && !hasNoChildren}
+              nativeIconUrl={appIcons.get(path) ?? null}
+            />
+          )}
         </span>
         {isRenaming ? (
           <InlineRenameInput
@@ -212,6 +321,7 @@ function TreeNode({
               contextTarget={contextTarget}
               renamingTarget={renamingTarget}
               activeDropTargetKey={activeDropTargetKey}
+              appIcons={appIcons}
               onNavigate={onNavigate}
               onToggleExpand={onToggleExpand}
               onItemContextMenu={onItemContextMenu}
@@ -248,6 +358,23 @@ export function Sidebar({
 }: SidebarProps) {
   const normalizedCurrentPath = normalizePath(currentPath);
   const normalizedCurrentKey = normalizedCurrentPath.normalize("NFC");
+
+  const appIconTargets = useMemo(() => {
+    const targets: Array<{ path: string }> = [];
+    for (const expandedPath of expandedPaths) {
+      const children = childrenMap[expandedPath];
+      if (!children) {
+        continue;
+      }
+      for (const child of children) {
+        if (isAppBundle(child.name, true)) {
+          targets.push({ path: child.path });
+        }
+      }
+    }
+    return targets;
+  }, [expandedPaths, childrenMap]);
+  const appIcons = useAppIcons(appIconTargets);
 
   return (
     <aside
@@ -381,7 +508,7 @@ export function Sidebar({
                       title={volume.path}
                     >
                       <span className="sidebar-item-icon" aria-hidden="true">
-                        {getVolumeIcon(volume.kind)}
+                        <VolumeIcon kind={volume.kind} />
                       </span>
                       <span className="sidebar-item-label">{volume.name}</span>
                     </button>
@@ -441,6 +568,7 @@ export function Sidebar({
                 contextTarget={contextTarget}
                 renamingTarget={renamingTarget}
                 activeDropTargetKey={activeDropTargetKey}
+                appIcons={appIcons}
                 onNavigate={onNavigate}
                 onToggleExpand={onToggleExpand}
                 onItemContextMenu={onItemContextMenu}

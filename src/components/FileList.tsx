@@ -4,8 +4,10 @@ import {
   RefObject,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
 } from "react";
+import { useAppIcons } from "../hooks/useAppIcons";
 import { useColumnWidths } from "../hooks/useColumnWidths";
 import {
   ColumnHeaderContextMenuTarget,
@@ -21,7 +23,9 @@ import {
   measureAutoFitAllColumnWidths,
   measureAutoFitColumnWidth,
 } from "../utils/columnAutoFit";
+import { isAppBundle, resolveFileIconKind } from "../utils/fileIcon";
 import { formatFileSize, formatModified, getFileKind } from "../utils/format";
+import { FileEntryIcon } from "./FileEntryIcon";
 import { InlineRenameInput } from "./InlineRenameInput";
 
 interface FileListProps {
@@ -188,6 +192,15 @@ export function FileList({
   const marqueeRectRef = useRef<MarqueeRect | null>(marqueeRect);
   marqueeRectRef.current = marqueeRect;
   const lastScrolledRenamePathRef = useRef<string | null>(null);
+
+  const appIconTargets = useMemo(
+    () =>
+      entries
+        .filter((entry) => isAppBundle(entry.name, entry.is_dir))
+        .map((entry) => ({ path: entry.path, modified: entry.modified })),
+    [entries],
+  );
+  const appIcons = useAppIcons(appIconTargets);
 
   const {
     widths,
@@ -432,6 +445,8 @@ export function FileList({
               const isSelected = selectedPaths.has(entry.path);
               const isRenaming = entry.path === renamingPath;
               const isCut = cutPaths.has(entry.path);
+              const iconKind = resolveFileIconKind(entry.name, entry.is_dir);
+              const nativeIconUrl = appIcons.get(entry.path) ?? null;
               const modifiedText = formatModified(entry.modified);
               const kindText = getFileKind(entry);
               const sizeText = formatFileSize(entry.size, entry.is_dir);
@@ -523,7 +538,11 @@ export function FileList({
                       {isRenaming ? (
                         <>
                           <span className="entry-icon" aria-hidden="true">
-                            {entry.is_dir ? "📁" : "📄"}
+                            <FileEntryIcon
+                              kind={iconKind}
+                              size={16}
+                              nativeIconUrl={nativeIconUrl}
+                            />
                           </span>
                           <InlineRenameInput
                             initialName={entry.name}
@@ -537,7 +556,11 @@ export function FileList({
                       ) : (
                         <span className="entry-name-hit" data-drag-handle="true">
                           <span className="entry-icon" aria-hidden="true">
-                            {entry.is_dir ? "📁" : "📄"}
+                            <FileEntryIcon
+                              kind={iconKind}
+                              size={16}
+                              nativeIconUrl={nativeIconUrl}
+                            />
                           </span>
                           <span className="entry-name" data-rename-trigger="true">
                             {entry.name}

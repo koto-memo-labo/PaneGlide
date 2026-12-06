@@ -1,3 +1,4 @@
+mod app_icons;
 mod clipboard;
 mod commands;
 mod drag_out;
@@ -73,6 +74,7 @@ pub fn run() {
             file_ops::move_to_trash,
             file_ops::move_to_trash_batch,
             preview::read_file_preview,
+            app_icons::get_app_icons,
             clipboard::write_files_to_clipboard,
             clipboard::read_files_from_clipboard,
             clipboard::get_clipboard_change_count,

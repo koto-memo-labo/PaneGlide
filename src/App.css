@@ -6,6 +6,18 @@
   color: #1e1e1e;
   background-color: #ffffff;
   color-scheme: light dark;
+  --file-icon-folder: #c98a1c;
+  --file-icon-image: #2f7d6d;
+  --file-icon-pdf: #b84040;
+  --file-icon-text: #5b6472;
+  --file-icon-code: #3b6ea5;
+  --file-icon-spreadsheet: #2e7d4f;
+  --file-icon-document: #3b63a8;
+  --file-icon-presentation: #b95e2a;
+  --file-icon-archive: #8a683a;
+  --file-icon-video: #7654a8;
+  --file-icon-audio: #a84878;
+  --file-icon-generic: #6b7280;
 }
 
 * {
@@ -889,27 +901,42 @@ body,
   flex-shrink: 0;
 }
 
-.sidebar-quick-icon {
+.sidebar-quick-icon,
+.sidebar-volume-icon,
+.tree-root-icon {
   display: block;
   flex-shrink: 0;
 }
 
-.sidebar-item .sidebar-item-icon {
+.sidebar-item .sidebar-item-icon,
+.sidebar-volume-row .sidebar-item-icon,
+.tree-row .tree-root-icon {
   color: #4b5563;
 }
 
 .sidebar-item:hover:not(.is-unavailable):not(.active):not(.drop-target)
-  .sidebar-item-icon {
+  .sidebar-item-icon,
+.sidebar-volume-row:hover:not(.active):not(.drop-target) .sidebar-item-icon,
+.tree-row:hover:not(.active):not(.drop-target) .tree-root-icon {
   color: #1f2937;
 }
 
 .sidebar-item.active .sidebar-item-icon,
 .sidebar-item.drop-target .sidebar-item-icon,
-.sidebar-item.is-unavailable .sidebar-item-icon {
+.sidebar-item.is-unavailable .sidebar-item-icon,
+.sidebar-volume-row.active .sidebar-item-icon,
+.sidebar-volume-row.drop-target .sidebar-item-icon,
+.tree-row.active .tree-root-icon,
+.tree-row.drop-target .tree-root-icon {
   color: inherit;
 }
 
 .tree-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
@@ -1246,7 +1273,93 @@ body,
 }
 
 .entry-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+}
+
+.file-entry-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.app-native-icon {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.file-entry-icon--folder {
+  color: var(--file-icon-folder);
+}
+
+.file-entry-icon--image {
+  color: var(--file-icon-image);
+}
+
+.file-entry-icon--pdf {
+  color: var(--file-icon-pdf);
+}
+
+.file-entry-icon--text {
+  color: var(--file-icon-text);
+}
+
+.file-entry-icon--code {
+  color: var(--file-icon-code);
+}
+
+.file-entry-icon--spreadsheet {
+  color: var(--file-icon-spreadsheet);
+}
+
+.file-entry-icon--document {
+  color: var(--file-icon-document);
+}
+
+.file-entry-icon--presentation {
+  color: var(--file-icon-presentation);
+}
+
+.file-entry-icon--archive {
+  color: var(--file-icon-archive);
+}
+
+.file-entry-icon--video {
+  color: var(--file-icon-video);
+}
+
+.file-entry-icon--audio {
+  color: var(--file-icon-audio);
+}
+
+.file-entry-icon--generic {
+  color: var(--file-icon-generic);
+}
+
+.file-row.selected,
+.file-row.drop-target,
+.tree-row.active,
+.tree-row.drop-target {
+  --file-icon-folder: #a36a09;
+  --file-icon-image: #216356;
+  --file-icon-pdf: #9b2c2c;
+  --file-icon-text: #374151;
+  --file-icon-code: #234e85;
+  --file-icon-spreadsheet: #1f633c;
+  --file-icon-document: #244a8a;
+  --file-icon-presentation: #9c4a1c;
+  --file-icon-archive: #6e5128;
+  --file-icon-video: #5b3b8c;
+  --file-icon-audio: #8a3360;
+  --file-icon-generic: #4b5563;
 }
 
 .entry-name {
@@ -1552,8 +1665,12 @@ body,
 }
 
 .quick-preview-title-icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  font-size: 15px;
 }
 
 .quick-preview-title {
@@ -1711,8 +1828,11 @@ body,
 }
 
 .quick-preview-unsupported-icon {
-  font-size: 48px;
-  line-height: 1;
+  width: 48px;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .quick-preview-unsupported-message {
@@ -2018,6 +2138,21 @@ body,
     color: #e5e7eb;
   }
 
+  :root {
+    --file-icon-folder: #e2b354;
+    --file-icon-image: #5ec2ad;
+    --file-icon-pdf: #e57373;
+    --file-icon-text: #a8b2c1;
+    --file-icon-code: #74aef0;
+    --file-icon-spreadsheet: #62c288;
+    --file-icon-document: #79a6f2;
+    --file-icon-presentation: #e59560;
+    --file-icon-archive: #c8a472;
+    --file-icon-video: #b090e0;
+    --file-icon-audio: #df84b0;
+    --file-icon-generic: #9ca3af;
+  }
+
   .explorer-app {
     background-color: #1e1e1e;
     color: #e5e7eb;
@@ -2206,6 +2341,24 @@ body,
     color: #ffffff;
   }
 
+  .file-row.selected,
+  .file-row.drop-target,
+  .tree-row.active,
+  .tree-row.drop-target {
+    --file-icon-folder: #fcd34d;
+    --file-icon-image: #86efdc;
+    --file-icon-pdf: #fca5a5;
+    --file-icon-text: #e2e8f0;
+    --file-icon-code: #bae6fd;
+    --file-icon-spreadsheet: #86efac;
+    --file-icon-document: #bfdbfe;
+    --file-icon-presentation: #fdba74;
+    --file-icon-archive: #e7c89b;
+    --file-icon-video: #d8b4fe;
+    --file-icon-audio: #f9a8d4;
+    --file-icon-generic: #e5e7eb;
+  }
+
   .marquee-selection-box {
     border-color: #60a5fa;
     background-color: rgba(96, 165, 250, 0.22);
@@ -2226,18 +2379,26 @@ body,
     border-right-color: #3c3c3c;
   }
 
-  .sidebar-item .sidebar-item-icon {
+  .sidebar-item .sidebar-item-icon,
+  .sidebar-volume-row .sidebar-item-icon,
+  .tree-row .tree-root-icon {
     color: #9ca3af;
   }
 
   .sidebar-item:hover:not(.is-unavailable):not(.active):not(.drop-target)
-    .sidebar-item-icon {
+    .sidebar-item-icon,
+  .sidebar-volume-row:hover:not(.active):not(.drop-target) .sidebar-item-icon,
+  .tree-row:hover:not(.active):not(.drop-target) .tree-root-icon {
     color: #e5e7eb;
   }
 
   .sidebar-item.active .sidebar-item-icon,
   .sidebar-item.drop-target .sidebar-item-icon,
-  .sidebar-item.is-unavailable .sidebar-item-icon {
+  .sidebar-item.is-unavailable .sidebar-item-icon,
+  .sidebar-volume-row.active .sidebar-item-icon,
+  .sidebar-volume-row.drop-target .sidebar-item-icon,
+  .tree-row.active .tree-root-icon,
+  .tree-row.drop-target .tree-root-icon {
     color: inherit;
   }
 
@@ -2560,6 +2721,21 @@ body,
   .file-pane.dual.inactive .file-row.selected {
     background-color: #323438;
     color: #d1d5db;
+  }
+
+  .file-pane.dual.inactive .file-row.selected:not(.drop-target) {
+    --file-icon-folder: #e2b354;
+    --file-icon-image: #5ec2ad;
+    --file-icon-pdf: #e57373;
+    --file-icon-text: #a8b2c1;
+    --file-icon-code: #74aef0;
+    --file-icon-spreadsheet: #62c288;
+    --file-icon-document: #79a6f2;
+    --file-icon-presentation: #e59560;
+    --file-icon-archive: #c8a472;
+    --file-icon-video: #b090e0;
+    --file-icon-audio: #df84b0;
+    --file-icon-generic: #9ca3af;
   }
 
   .pane-divider::after {
