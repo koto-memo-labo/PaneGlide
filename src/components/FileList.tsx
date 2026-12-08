@@ -34,6 +34,7 @@ interface FileListProps {
   entries: FileEntry[];
   selectedPaths: Set<string>;
   focusedPath: string | null;
+  focusScrollSeq?: number;
   renamingPath: string | null;
   cutPaths: Set<string>;
   activeDropTargetKey: string | null;
@@ -159,6 +160,7 @@ export function FileList({
   entries,
   selectedPaths,
   focusedPath,
+  focusScrollSeq = 0,
   renamingPath,
   cutPaths,
   activeDropTargetKey,
@@ -298,7 +300,7 @@ export function FileList({
     if (row !== null) {
       scrollRowIntoView(container, row);
     }
-  }, [focusedPath]);
+  }, [focusedPath, focusScrollSeq]);
 
   const renderSortIndicator = (field: SortField) => {
     if (sort.field !== field) {

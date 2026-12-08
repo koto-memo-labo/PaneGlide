@@ -31,6 +31,7 @@ import { usePane } from "./hooks/usePane";
 import { useQuickAccess } from "./hooks/useQuickAccess";
 import { useShowHiddenFiles } from "./hooks/useShowHiddenFiles";
 import { useToast } from "./hooks/useToast";
+import { useTypeAheadSelection } from "./hooks/useTypeAheadSelection";
 import { useVolumes } from "./hooks/useVolumes";
 import {
   DragItem,
@@ -69,6 +70,7 @@ import {
   isSameOrDescendantPath,
   normalizePath,
 } from "./utils/path";
+import { isTypeAheadResetKey } from "./utils/typeAhead";
 import "./App.css";
 
 const MIN_SPLIT_RATIO = 25;
@@ -113,12 +115,19 @@ function App() {
   const [externalCopyProgress, setExternalCopyProgress] =
     useState<ExternalCopyProgress | null>(null);
   const [isTextInputFocused, setIsTextInputFocused] = useState(false);
+  const [typeAheadScrollSeq, setTypeAheadScrollSeq] = useState<
+    Record<PaneId, number>
+  >({
+    left: 0,
+    right: 0,
+  });
   const { showHidden, toggleShowHidden } = useShowHiddenFiles();
 
   const paneContainerRef = useRef<HTMLDivElement | null>(null);
   const cancelDragRef = useRef<() => void>(() => {});
   const clearExternalDragRef = useRef<() => void>(() => {});
   const cancelClickRenameRef = useRef<() => void>(() => {});
+  const resetTypeAheadRef = useRef<() => void>(() => {});
   const cancelMarqueeRef = useRef<() => void>(() => {});
   const cancelMarqueeIfOtherPaneRef = useRef<(paneId: PaneId) => void>(
     () => {},
@@ -165,6 +174,7 @@ function App() {
     cancelDragRef.current();
     clearExternalDragRef.current();
     cancelClickRenameRef.current();
+    resetTypeAheadRef.current();
     cancelMarqueeRef.current();
     hideTooltipRef.current();
   }, []);
@@ -983,6 +993,53 @@ function App() {
 
   const isToggleHiddenDisabled = isWatcherDeferred || isTextInputFocused;
 
+  const isTypeAheadDisabled =
+    isWatcherDeferred ||
+    isTextInputFocused ||
+    activePane.visibleEntries.length === 0;
+
+  const getEffectiveActivePaneId = useCallback((): PaneId => {
+    return activePaneIdRef.current === "right" && isDualPaneRef.current
+      ? "right"
+      : "left";
+  }, []);
+
+  const handleTypeAheadMatchSelected = useCallback((paneId: PaneId) => {
+    setTypeAheadScrollSeq((prev) => ({
+      ...prev,
+      [paneId]: prev[paneId] + 1,
+    }));
+  }, []);
+
+  const { handleTypeAheadKeyDown, resetTypeAhead } = useTypeAheadSelection({
+    disabled: isTypeAheadDisabled,
+    getActivePaneId: getEffectiveActivePaneId,
+    getPane,
+    onMatchSelected: handleTypeAheadMatchSelected,
+  });
+  resetTypeAheadRef.current = resetTypeAhead;
+
+  useEffect(() => {
+    resetTypeAhead();
+  }, [
+    activePaneId,
+    isDualPane,
+    showHidden,
+    leftPane.currentPath,
+    rightPane.currentPath,
+    leftPane.activeTabId,
+    rightPane.activeTabId,
+    leftPane.sort,
+    rightPane.sort,
+    isAnyRenaming,
+    isPreviewOpen,
+    conflictPrompt,
+    alertDialog,
+    contextMenu,
+    openTabListPaneId,
+    resetTypeAhead,
+  ]);
+
   const handleToggleShowHidden = useCallback(() => {
     if (isToggleHiddenDisabled) {
       return;
@@ -1276,6 +1333,7 @@ function App() {
     cancelDragRef.current();
     clearExternalDragRef.current();
     cancelClickRenameRef.current();
+    resetTypeAheadRef.current();
     cancelMarqueeRef.current();
     hideTooltipRef.current();
 
@@ -2408,6 +2466,10 @@ function App() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isTypeAheadResetKey(event)) {
+        resetTypeAhead();
+      }
+
       if (
         conflictPrompt !== null ||
         alertDialog !== null ||
@@ -2704,6 +2766,15 @@ function App() {
       ) {
         event.preventDefault();
         void activePane.navigateTo(activePane.parentPath, { mode: "push" });
+        return;
+      }
+
+      if (
+        externalCopyProgress === null &&
+        !isTextInputElement(document.activeElement) &&
+        handleTypeAheadKeyDown(event)
+      ) {
+        event.preventDefault();
       }
     };
 
@@ -2740,6 +2811,8 @@ function App() {
     trashSelected,
     undoLastAction,
     handleToggleShowHidden,
+    handleTypeAheadKeyDown,
+    resetTypeAhead,
   ]);
 
   const dualPaneToggleButton = (
@@ -2925,6 +2998,7 @@ function App() {
               isTabListOpen={openTabListPaneId === "left"}
               isColumnResizeDisabled={isColumnResizeDisabled}
               isCreateFolderDisabled={isWatcherDeferred}
+              focusScrollSeq={typeAheadScrollSeq.left}
               marqueeRect={
                 marqueeVisual?.paneId === "left" ? marqueeVisual.rect : null
               }
@@ -3017,6 +3091,7 @@ function App() {
                   isTabListOpen={openTabListPaneId === "right"}
                   isColumnResizeDisabled={isColumnResizeDisabled}
                   isCreateFolderDisabled={isWatcherDeferred}
+                  focusScrollSeq={typeAheadScrollSeq.right}
                   marqueeRect={
                     marqueeVisual?.paneId === "right" ? marqueeVisual.rect : null
                   }

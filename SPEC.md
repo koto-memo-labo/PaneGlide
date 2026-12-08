@@ -80,6 +80,7 @@ Finder の操作性（`Enter` でのリネーム、切り取り移動のしづ�
 - 外部アプリへのドラッグアウト実行中（`isDraggingOut`）は外部ドロップ受け入れ・アプリ内 D&D・矩形範囲選択・文字クリックリネーム・ペイン幅／列幅リサイズ・右クリックメニュー／タブ一覧ドロップダウン・見切れセルツールチップ・グローバルキーボードショートカットを抑止し、開始時に開いている外部ドロップ状態・右クリックメニュー・タブ一覧ドロップダウン・ツールチップ・文字クリックリネーム待機タイマーを自動で閉じる／キャンセルする。
 - `Cmd + Z`（直前操作のアンドゥ）はテキスト入力要素フォーカス中またはインラインリネーム実行中（ファイル一覧・左サイドバー双方）には `preventDefault()` せず標準のテキスト編集アンドゥを優先し、モーダル表示中（`ConflictDialog` / `AlertDialog` / `QuickPreviewModal`）・メニュー／タブ一覧ドロップダウン表示中・D&D／外部ドロップ（進行中含む）／外部ドラッグアウト／矩形選択／リサイズ中・アンドゥ実行中（`isUndoing`）・キーリピート時は無効化する（`isUndoing` 中はファイル監視イベントの反映も保留）。
 - 隠しファイル・フォルダの表示／非表示トグル（`Cmd + Shift + .` および下部ステータスバー右端ボタン）は、入力欄フォーカス中・インラインリネーム中（ファイル一覧／左サイドバー双方）・ダイアログ表示中（`ConflictDialog` / `AlertDialog` / `QuickPreviewModal`）・メニュー／タブ一覧ドロップダウン表示中・アプリ内 D&D／外部ドロップ（ホバーおよびコピー進行中）／外部ドラッグアウト／矩形選択／リサイズ／アンドゥ実行中はショートカットおよびトグルボタンを無効化する（ショートカットはキーリピート時・IME 変換確定中も抑止）。
+- メイン一覧でのタイプアヘッド選択（文字入力ジャンプ）は、テキスト入力要素フォーカス中・インラインリネーム中（ファイル一覧／左サイドバー双方）・`ConflictDialog` / `AlertDialog` / `QuickPreviewModal` / `ContextMenu` / タブ一覧ドロップダウン表示中・アプリ内 D&D／外部ドロップ（ホバーおよびコピー進行中）／外部ドラッグアウト／矩形選択／列幅・ペイン幅リサイズ／アンドゥ実行中・`visibleEntries` が空のときは無効化する。また `Space` キー（クイックプレビュー優先）および IME 変換中イベント（`isComposing` / `key === "Process"` / `keyCode === 229`）は無視し、フォルダ移動・タブ切替・アクティブペイン切替・2画面切替・ソート変更・隠しファイル表示トグル・`Esc` / 矢印キー / `Enter` / `Backspace` / `Delete` / `F2` / `Tab` / `Space` 押下・クリック操作・モーダル／メニュー開閉・リネーム開始・ウィンドウフォーカス喪失・修飾キー（`Cmd` / `Ctrl` / `Option`）押下時は入力バッファを即座にリセットする。
 
 ### ナビゲーション・選択
 - `Enter`: フォルダを開く / ファイルを OS 既定アプリで開く（単一選択時）
@@ -88,6 +89,7 @@ Finder の操作性（`Enter` でのリネーム、切り取り移動のしづ�
 - `↑` / `↓`: 選択行を上下に移動
 - `Shift + ↑` / `Shift + ↓`: 範囲選択を上下に拡張
 - `Cmd + A`: すべて選択
+- 文字キー（修飾キーなし、800ms 以内連続打鍵対応）: アクティブペインの表示中一覧（`visibleEntries`）から名前が前方一致するファイル／フォルダへ単一選択で移動（大文字・小文字非区別＋NFC 正規化、同一文字連打は連結一致を優先しつつ次候補へ循環、連続打鍵で一致なし時は今回打鍵した単一文字でフォールバック検索、固定ヘッダー考慮の自動スクロール対応）
 - `Esc`: 矩形選択をキャンセル（開始前の選択状態へ復元）／ドラッグをキャンセル → 右クリックメニュー・タブ一覧ドロップダウンを閉じる → クリップボードを解除（アプリ内クリップボードおよび外部コピー状態の双方に対応。外部コピー解除時は OS クリップボードを破壊せず `changeCount` 基準値を維持） → 選択を解除（優先度順）。アドレスバー入力中は元のパスに戻してフォーカス解除。
 
 ### ファイル操作
@@ -686,7 +688,29 @@ Finder の操作性（`Enter` でのリネーム、切り取り移動のしづ�
 
 ---
 
-## 18. フロントエンド / Rust 側の役割分担と主要ファイル構成
+## 18. Phase 18 拡張機能仕様（タイプアヘッド選択／文字入力ジャンプ）
+
+- **基本挙動（`src/utils/typeAhead.ts` / `src/hooks/useTypeAheadSelection.ts`）**:
+  - 修飾キー（`Cmd` / `Ctrl` / `Option`）が押されていない状態で印字可能な 1 文字（`event.key.length === 1`、`Shift` 押下による大文字・記号入力は許容、`Space` は除外）を打鍵した際、アクティブペインの現在のソート順・隠しファイル表示設定に沿った表示中一覧 `visibleEntries` から前方一致する項目へ単一選択（`selectSingle` による `selectedPaths` / `anchorPath` / `focusedPath` 更新）で移動する。
+  - 比較時は `normalize("NFC").toLowerCase()` により大文字・小文字を区別せず、macOS 特有の NFD ファイル名にも対応する。未選択状態からの打鍵時は一覧の先頭から検索する。
+- **連続打鍵と同一文字連打の循環（Windows エクスプローラー準拠）**:
+  - **800ms** 以内に続けて打鍵した場合はバッファを連結して前方一致検索する（例: `"r"` → `"e"` → `"a"` で `"rea..."` へ移動）。2 文字目以降の追記時は現在フォーカス中の項目を含めて順方向検索し、条件に一致し続ける場合はその場に留まる。
+  - 2 文字目以降の連続打鍵（例: `"a"` → `"s"`）で連結文字列に前方一致する項目が存在しない場合は、今回打鍵した単一文字（`"s"`）で現在フォーカス中の項目の「次」（未選択時は先頭）から末尾 → 先頭 → 現在位置の順でフォールバック循環検索を行う。単一文字で一致した場合はその項目へ単一選択移動してバッファをその 1 文字（`"s"`）へリセットし 800ms タイマーを更新する（そのまま続けて `"e"` を打てば `"se"` 検索に繋がる）。単一文字でも一致しない場合は選択を変更せず、バッファを空（`""`）にリセットする。
+  - 新規の 1 文字打鍵時（バッファ空時）は、現在フォーカス中の項目の「次」から末尾 → 先頭 → 現在位置の順で循環検索する（一致なし時はバッファを空に維持）。
+  - バッファ内がすべて同一文字の連打（例: `"a"` → `"a"`）になった場合は、まず連結文字列（`"aa"`）での前方一致を優先し、一致がなければ単一文字（`"a"`）で現在位置の次の候補へ循環移動する（連結一致が続く間もバッファを保持し、後続の連打循環と両立）。
+  - 最終打鍵から **800ms** 経過後にバッファを自動リセットする。
+- **自動スクロール・既存操作連携（`src/components/FileList.tsx` / `src/components/FilePane.tsx` / `src/App.tsx`）**:
+  - 選択移動先が可視領域外にある場合は、既存の固定ヘッダー（`thead`）の高さを差し引く `scrollRowIntoView` により可視領域内へ自動スクロールさせる。2画面表示時は左右独立のスクロール要求カウンタ（`typeAheadScrollSeq`）を用い、タイプアヘッド一致が発生したアクティブペイン側のみをインクリメントしてペイン切替時の意図しないスクロールを抑止する。
+  - 単一選択・フォーカス状態を正しく更新するため、移動直後にそのまま `Enter` / `F2` / `Space` / `Shift + ↑↓` 等の操作が自然に連携する。
+- **競合・誤爆防止・バッファリセット**:
+  - `Space` キーはクイックプレビュー優先とし、タイプアヘッド対象外とする。
+  - IME 変換中イベント（`event.isComposing` / `event.key === "Process"` / `event.keyCode === 229`）は無視する。
+  - テキスト入力要素フォーカス中（アドレスバー・インラインリネーム）、各種モーダル・メニュー・ドロップダウン表示中（`ConflictDialog` / `AlertDialog` / `QuickPreviewModal` / `ContextMenu` / タブ一覧）、アプリ内 D&D・外部ドロップ（ホバーおよびコピー進行中）・外部ドラッグアウト・矩形範囲選択・列幅／ペイン幅リサイズ・アンドゥ実行中、および `visibleEntries` が空のときは無効化する。
+  - フォルダ移動、タブ切替、アクティブペイン切替、2画面切替、ソート変更、隠しファイル表示トグル、`Esc` / 矢印キー / `Enter` / `Backspace` / `Delete` / `F2` / `Tab` / `Space` 押下、クリック操作、モーダル・メニュー開閉、リネーム開始時、ウィンドウフォーカス喪失時、および `Cmd` / `Ctrl` / `Option` 押下時はバッファをリセットする。
+
+---
+
+## 19. フロントエンド / Rust 側の役割分担と主要ファイル構成
 
 ### Rust 側（`src-tauri/src/`）
 Tauri Commands を通じて安全なファイルシステム参照・操作・プレビュー読み取りを提供する。すべての公開コマンドは `.unwrap()` / `.expect()` を使わず `Result<T, String>` を返却する。
@@ -727,12 +751,12 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
   - `VolumeWatcherState` / `list_volumes` / `eject_volume`: `NSFileManager` による外部ストレージ一覧取得（起動ディスク除外・種別・イジェクト可否・UUID 判定、`spawn_blocking` 実行）、`NSWorkspace` 通知（Mount / Unmount / RenameVolume）＋200ms デバウンスによる `"volumes-changed"` イベント送信、および `NSWorkspace::unmountAndEjectDeviceAtURL` による安全な取り出し（日本語エラー整形）
 
 ### フロントエンド側（`src/`）
-- `App.tsx` / `App.css`: 全体レイアウト、ライト／ダーク両テーマ（`:root, html, body` 含む）スタイル、2画面分割・リサイズ制御、グローバルキーボードショートカット（`Cmd + Shift + .` による隠しファイル表示切替含む）、`Esc` によるアプリ内／外部クリップボード解除、ウィンドウ `focus` 復帰時・右クリックメニュー表示時の OS クリップボード同期と「貼り付け」統合有効化、一覧・サイドバー右クリックメニューからの「ターミナルで開く」「Finder で開く」「Finder で表示」呼び出し、プレビュー・衝突ダイアログ統合、外部ドロップ統合・コピー進行状態管理・コピー時リフレッシュ最適化、外部ドラッグアウト統合と各種操作・自己ドロップの排他制御、入力欄フォーカス検知とトグル無効化制御、隠し項目・切り取り行・ステータスバートグル・クイックアクセス／12 カテゴリファイルアイコンのテーマ／選択行コントラスト別スタイル定義
+- `App.tsx` / `App.css`: 全体レイアウト、ライト／ダーク両テーマ（`:root, html, body` 含む）スタイル、2画面分割・リサイズ制御、グローバルキーボードショートカット（`Cmd + Shift + .` による隠しファイル表示切替、タイプアヘッド選択統合含む）、`Esc` によるアプリ内／外部クリップボード解除、ウィンドウ `focus` 復帰時・右クリックメニュー表示時の OS クリップボード同期と「貼り付け」統合有効化、一覧・サイドバー右クリックメニューからの「ターミナルで開く」「Finder で開く」「Finder で表示」呼び出し、プレビュー・衝突ダイアログ統合、外部ドロップ統合・コピー進行状態管理・コピー時リフレッシュ最適化、外部ドラッグアウト統合と各種操作・自己ドロップの排他制御、入力欄フォーカス検知とトグル無効化制御、隠し項目・切り取り行・ステータスバートグル・クイックアクセス／12 カテゴリファイルアイコンのテーマ／選択行コントラスト別スタイル定義
 - **コンポーネント（`src/components/`）**:
-  - `FilePane.tsx`: 1ペイン分のコンテナ（`TabBar` + `AddressBar` + `FileList` + ペイン内 `ExternalDropIndicator`）
+  - `FilePane.tsx`: 1ペイン分のコンテナ（`TabBar` + `AddressBar` + `FileList` + ペイン内 `ExternalDropIndicator`、左右独立 `focusScrollSeq` 中継対応）
   - `TabBar.tsx`: タブ一覧表示、新規作成・閉じる・中クリック・横スクロール＆フェード／`‹` `›` 補助・タブ一覧ドロップダウン・タブ右クリック発火
   - `AddressBar.tsx`: 戻る／進む／上へボタン、縦セパレーター、左側配置の「新しいフォルダ」ボタン、直接入力アドレスバー（未フォーカスクリック時全選択維持・カスタム右クリックメニュー発火・`writingsuggestions="false"` 等による不要な文章補完・予測変換の抑止）
-  - `FileList.tsx`: 詳細テーブル描画、`FileEntryIcon` による 12 カテゴリのインライン SVG アイコンおよび `.app` ネイティブアイコン表示（通常行・リネーム中双方）、隠し項目行（`hidden-entry`）／リネーム中（`renaming`）クラス付与、ソートヘッダー、名前列ヒット領域分離（`.entry-name-hit` / `.entry-name`）、矩形選択枠描画（`.marquee-selection-box`）、ドロップ先属性（`data-drop-target-label` 含む）およびフォルダ行ホバー時の非アクティブペイン減光解除クラス（`has-row-drop-target`）、下部 48px 余白・フィラー列右クリック余白メニュー振り分け、固定ヘッダー考慮のフォーカス／リネーム開始時・確定後自動スクロール（`scrollRowIntoView`）、クリック／文字クリックリネーム／ダブルクリック／中クリック／行右クリックハンドリング
+  - `FileList.tsx`: 詳細テーブル描画、`FileEntryIcon` による 12 カテゴリのインライン SVG アイコンおよび `.app` ネイティブアイコン表示（通常行・リネーム中双方）、隠し項目行（`hidden-entry`）／リネーム中（`renaming`）クラス付与、ソートヘッダー、名前列ヒット領域分離（`.entry-name-hit` / `.entry-name`）、矩形選択枠描画（`.marquee-selection-box`）、ドロップ先属性（`data-drop-target-label` 含む）およびフォルダ行ホバー時の非アクティブペイン減光解除クラス（`has-row-drop-target`）、下部 48px 余白・フィラー列右クリック余白メニュー振り分け、固定ヘッダー考慮のフォーカス（`focusScrollSeq` 連動含む）／リネーム開始時・確定後自動スクロール（`scrollRowIntoView`）、クリック／文字クリックリネーム／ダブルクリック／中クリック／行右クリックハンドリング
   - `FileEntryIcon.tsx`: 12 カテゴリ（`FileIconKind`）の共通インライン SVG アイコン描画（`viewBox="0 0 16 16"`・サイズ可変・フォルダ開閉対応・CSS カスタムプロパティ連動）および `.app` ネイティブアイコン（`nativeIconUrl` 指定時、`draggable={false}`・`onError` 時 URL 変更リセット付き SVG フォールバック）描画
   - `InlineRenameInput.tsx`: インラインリネーム入力制御（`focus({ preventScroll: true })` による固定ヘッダー裏スクロール抑止・拡張子除外選択対応・`writingsuggestions="false"` 等による不要な文章補完・予測変換の抑止）
   - `Sidebar.tsx`: クイックアクセス（デフォルト最大 5 項目＋ユーザー追加項目、`QuickAccessIcon` によるインライン SVG アイコン表示［未接続時グレーアウト・操作／D&D 無効・未接続ツールチップ対応］）、外部ストレージ一覧（`VolumeIcon` インライン SVG・取り出しボタン／スピナー・0件時非表示・D&D ドロップ先属性［イジェクト中除外］）、およびフォルダ階層ツリー表示（`TreeRootIcon` によるルート SVG＋`FileEntryIcon` による開閉フォルダ／展開中 `.app` ネイティブアイコン表示、`.sidebar-scroll` 内部スクロール分離・ドロップ先属性・`has_subdirectories` による未展開時トグル `▶` 表示制御）、左サイドバー右クリックメニュー発火、サイドバー内インラインリネーム描画、サイドバー内 `ExternalDropIndicator`
@@ -755,6 +779,7 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
   - `useDirectoryTree.ts`: サイドバーツリーの遅延読み込み、展開状態、現在パス同期、親フォルダ自動展開・再読み込み（`expandAndLoadPath`）、展開中ノード差分更新・`focus` 復帰時全展開ノード静音更新（`refreshExpandedTreePaths` / `refreshAllExpandedPaths`・折りたたみ済みキャッシュ無効化・消失ノード自動除去）、親子キャッシュ間の `has_subdirectories` 整合維持、リネーム／移動・削除時の展開状態およびキャッシュ同期（`applyRenamedPath` / `applyRemovedPath`）
   - `useQuickAccess.ts`: クイックアクセス項目（デフォルト＋ユーザー追加）の統合管理、`localStorage` 永続化（外部ボリュームの `volumeUuid` / `volumeRoot` / `relativePath` 保持およびレガシー文字列配列からの後方互換マイグレーション）・重複防止、接続状態判定・同名別 USB 識別・再接続時パス追従・ID ベース解除（`removeCustomQuickAccessById`）、起動時（`volumesLoaded` 待機）および外部削除 3 段同期（`pruneMissingCustomPaths`、未接続項目の二重ガード保護付き）、リネーム／別ボリューム移動／通常ゴミ箱移動との自動連動
   - `useShowHiddenFiles.ts`: 隠しファイル・フォルダ表示状態（`showHidden` / `toggleShowHidden`）の管理と `localStorage`（`paneglide:show-hidden-files:v1`）への例外捕捉・厳密 boolean バリデーション付き永続化
+  - `useTypeAheadSelection.ts`: メイン一覧の文字キー打鍵によるタイプアヘッド選択、800ms バッファ自動リセット、クリック・フォーカス喪失・修飾キー／操作キーによるリセットおよび無効化制御を担当するフック
   - `useAppIcons.ts`: `appIconCache` を `useSyncExternalStore` で購読し、対象 `.app` エントリ群のネイティブアイコン URL を非同期取得・返却するフック
   - `useInternalDragDrop.ts`: ポインターイベント方式のアプリ内ドラッグ＆ドロップ制御（`[data-drag-handle="true"]` および `Cmd` / `Shift` / `Ctrl` 非押下時の選択済み行全域からの開始）、厳密なパス判定・ドロップ先検出・無効ドロップ時の禁止状態管理・別ボリューム間 D&D 常時コピー固定（`utils/dnd.ts` 共通利用、リアルタイムゴースト連動）、およびドラッグ確定後のウィンドウ境界外検知によるアプリ内 D&D 即時クリーンアップ＋外部ドラッグアウト自動切替
   - `useExternalDragOut.ts`: 外部アプリへの macOS ネイティブドラッグアウト制御（`start_external_drag` 呼び出し、`"external-drag-ended"` イベント購読、次回ポインター押下フェイルセーフ、進行中および終了後 400ms クールダウンによる自己ドロップ判定 `shouldBlockExternalDrop` 提供）
@@ -766,7 +791,8 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
   - `useFileWatcher.ts`: アクティブタブパスの監視対象同期（`set_watched_dirs` / イジェクト前即時待機 `syncWatchedDirsNow`）、`"fs-changed"` 受信、自アプリ操作中〜完了後 800ms の `changed_dirs` 抑止ウィンドウ、競合操作中のイベント保留と解除後一括反映制御
   - `useVolumes.ts`: 外部ストレージ一覧の取得・初回取得完了状態（`volumesLoaded`）・`"volumes-changed"` 購読・`focus` 復帰時再取得、アンマウントパス検出コールバック、および `ejectingPaths` による二重イジェクト抑止付き取り出し実行制御
 - **型定義・ユーティリティ（`src/types/`, `src/utils/`）**:
-  - `types/file.ts`, `types/pane.ts`, `types/tab.ts`, `types/preview.ts`, `types/dnd.ts`, `types/html.d.ts`: Rust 側構造体・UI 状態・HTML 拡張属性と一致する TypeScript 型定義（`FileIconKind`・`SubdirectoryEntry.has_subdirectories`・`writingsuggestions`・`StoredCustomQuickAccessItem`・`QuickAccessEntry`・`VolumeKind`・`VolumeInfo`・`SidebarRenameTarget`・`SelectionSnapshot`・`MarqueeRect`・`ExternalDropState`・`ExternalDropIndicatorInfo`・`ExternalCopyProgress`・`ExternalDragEndedPayload`・`RefreshAfterOperationOptions`・`OsClipboardFiles`・`ExternalClipboardState`・`FsChangedPayload`・`SelfOperationGuard`・`BatchTrashFailure`・`BatchTrashResult`・`UndoAction`・`ToastVariant`・`ToastMessage`・`ClipboardItem.isDir`・`TransferEntriesOptions.sourceIsDirMap` 等を含む、`any` 禁止）
+  - `types/file.ts`, `types/pane.ts`, `types/tab.ts`, `types/preview.ts`, `types/dnd.ts`, `types/html.d.ts`: Rust 側構造体・UI 状態・HTML 拡張属性と一致する TypeScript 型定義（`FileIconKind`・`SubdirectoryEntry.has_subdirectories`・`writingsuggestions`・`StoredCustomQuickAccessItem`・`QuickAccessEntry`・`VolumeKind`・`VolumeInfo`・`SidebarRenameTarget`・`SelectionSnapshot`・`MarqueeRect`・`TypeAheadSearchParams`・`TypeAheadSearchResult`・`ExternalDropState`・`ExternalDropIndicatorInfo`・`ExternalCopyProgress`・`ExternalDragEndedPayload`・`RefreshAfterOperationOptions`・`OsClipboardFiles`・`ExternalClipboardState`・`FsChangedPayload`・`SelfOperationGuard`・`BatchTrashFailure`・`BatchTrashResult`・`UndoAction`・`ToastVariant`・`ToastMessage`・`ClipboardItem.isDir`・`TransferEntriesOptions.sourceIsDirMap` 等を含む、`any` 禁止）
+  - `utils/typeAhead.ts`: タイプアヘッド選択の純粋関数群（`normalizeTypeAheadText`・`isImeComposingKeyEvent`・`isTypeAheadPrintableKey`・`isTypeAheadResetKey`・`resolveTypeAheadMatch`・`TYPE_AHEAD_RESET_MS`）
   - `utils/fileIcon.ts`: ファイル名とディレクトリフラグから 12 カテゴリの `FileIconKind` を判定する純粋関数 `resolveFileIconKind`（大文字・小文字非区別拡張子および代表ファイル名対応）および `.app` バンドル判定 `isAppBundle`
   - `utils/appIconCache.ts`: `.app` ネイティブアイコンの共有 LRU メモリキャッシュ（上限 400 件・更新日時連動・in-flight 重複抑止・48 件チャンク一括取得）
   - `utils/format.ts`: サイズ・日時・種類ラベル整形、フォルダ優先ソート
@@ -777,7 +803,7 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
 
 ---
 
-## 19. 開発フェーズ・実装ステータス
+## 20. 開発フェーズ・実装ステータス
 - **Phase 1（MVP） — 完了**: パス移動、戻る／進む／上へ移動、詳細一覧表示（フォルダ優先ソート）、`Enter` / ダブルクリックで開く、アドレスバー直接入力（チルダ展開含む）
 - **Phase 2 — 完了**: ファイル操作（コピー／切り取り／貼り付け、同一フォルダ複製、同名衝突確認ダイアログ、インラインリネーム、OS ゴミ箱移動、新規フォルダ作成）
 - **Phase 3 — 完了**: 左サイドバー（クイックアクセス＋遅延読み込みフォルダ階層ツリー）、複数選択・範囲選択、カスタム右クリックメニュー（行／余白・パスコピー）
@@ -805,3 +831,4 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
 - **Phase 15（D&D 操作性の改善） — 完了**: `utils/dnd.ts` の `findDropTargetAtPoint` におけるヒット要素からの祖先チェーン（`parentElement`）最前面優先走査による `<tr>`（`folderRow`）および `<thead>`（`data-drop-ignore="true"`）の確実な検出・除外対応（同一ペイン・反対側ペイン双方のサブフォルダ行へのアプリ内／外部 D&D を修復）、`useFileOperations.ts` の `transferEntries` における移動開始時点での `beginSelfOperation` への移動元親ディレクトリ初期登録（800ms ファイル監視抑止の補強）、`FileList.tsx` / `App.css` での `.has-row-drop-target` 付与による 2画面非アクティブペイン内フォルダ行ホバー時の減光解除、`App.tsx` / `DragGhost.tsx` / `App.css` での無効／ホバー除外エリアにおける禁止カーソル（`cursor: not-allowed`）およびインライン SVG 禁止マーク付き「不可」ゴースト表示（ライト・ダーク両テーマ対応、外部ドラッグアウト切替時は即時解除）、ならびに `useInternalDragDrop.ts` / `useMarqueeSelection.ts` における選択済み行全域（`Cmd` / `Shift` / `Ctrl` 非押下時・リネーム中除く）からの D&D 開始と未選択行余白・下部 48px 空白・`Cmd` / `Shift` 押下時の矩形範囲選択との相互排他両立
 - **Phase 16（隠しファイル・フォルダの表示／非表示トグル機能） — 完了**: `useShowHiddenFiles.ts` による `localStorage`（`paneglide:show-hidden-files:v1`、例外捕捉＋厳密 boolean バリデーション）永続化、`usePane.ts` への左右両ペイン共通 `showHidden` 連携および ON → OFF 切替時の選択整合（`reconcileWithEntries`）、`StatusBar.tsx` / `App.css` への右端目アイコントグルボタン（インライン SVG・OFF 斜線グレーアウト／ON 開眼アクセント強調・両テーマ対応・`aria-pressed`・ツールチップ `隠しファイルを表示 (⌘⇧.)` / `隠しファイルを非表示 (⌘⇧.)`）配置、`FileList.tsx` / `App.css` での隠し項目行薄表示（`opacity: 0.65`）および切り取り優先スタイル（`.file-row.hidden-entry.cut`）定義、ならびに `App.tsx` での `Cmd + Shift + .`（JIS / US 両配列対応の `event.code === "Period"` 判定）と入力欄フォーカス中（`isTextInputFocused`）・リネーム・ダイアログ・メニュー・D&D・矩形選択・リサイズ・アンドゥ中の誤爆防止・無効化制御（左サイドバーのフォルダ階層ツリーは従来どおり非隠しのみ維持）
 - **Phase 17（アイコン表示のインライン SVG 統一・カテゴリ別カラー表示・`.app` ネイティブアイコン表示） — 完了**: `types/file.ts` への `FileIconKind` 追加と `utils/fileIcon.ts`（`resolveFileIconKind` / `isAppBundle`）による 12 カテゴリ判定（`folder` / `image` / `pdf` / `text` / `code` / `spreadsheet` / `document` / `presentation` / `archive` / `video` / `audio` / `generic`、大文字・小文字非区別および代表拡張子なしファイル対応）、`FileEntryIcon.tsx` による `QuickAccessIcon.tsx` と統一された `viewBox="0 0 16 16"` インライン SVG コンポーネント新設（サイズ可変・フォルダ開閉表現・CSS カスタムプロパティ連動・`.app` ネイティブアイコン描画および `nativeIconUrl` 変更時リセット付き SVG フォールバック）、`app_icons.rs` での `get_app_icons`（`spawn_blocking`・`PathBuf` 検証／重複排除・macOS `NSWorkspace::iconForFile` → `NSBitmapImageRep` 96×96 PNG Base64 変換・`NSGraphicsContext` RAII 状態復元）実装、`utils/appIconCache.ts` / `hooks/useAppIcons.ts` による共有 LRU メモリキャッシュ（400 件上限・in-flight 重複抑止・48 件チャンク取得）、`FileList.tsx`（通常行・リネーム中双方、DOM 構造・列幅オートフィット・D&D・隠し／切り取り表示維持）・`QuickPreviewModal.tsx`（メタデータカード `size={48}`・ヘッダー `size={16}`）・`Sidebar.tsx`（サブフォルダ開閉アイコン・展開中 `.app` サブフォルダ・ツリールート `TreeRootIcon`・外部ストレージ `VolumeIcon`）への全面適用、ならびに `App.css` におけるライト／ダーク両テーマ対応の控えめなカテゴリ配色・選択行／ドロップターゲット時コントラスト調整（非アクティブペイン選択行含む）・`.app-native-icon` のドラッグ／選択非干渉スタイル定義
+- **Phase 18（タイプアヘッド選択／文字入力ジャンプ） — 完了**: `types/pane.ts` への `TypeAheadSearchParams` / `TypeAheadSearchResult` 追加、`utils/typeAhead.ts` での純粋関数群（`normalizeTypeAheadText`［NFC 正規化＋小文字化］、`isImeComposingKeyEvent`、`isTypeAheadPrintableKey`［`Space` 除外・`Shift` 許容］、`isTypeAheadResetKey`、`resolveTypeAheadMatch`［新規 1 文字循環・800ms 連続打鍵連結・連続打鍵一致なし時の単一文字循環フォールバック＋バッファリセット／空クリア・同一文字連打時の連結優先＋単一文字次候補循環］）実装、`hooks/useTypeAheadSelection.ts` での 800ms 自動リセットタイマー管理およびクリック／フォーカス喪失時リセット、`FileList.tsx` / `FilePane.tsx` / `App.tsx` における左右ペイン独立の `typeAheadScrollSeq`（`focusScrollSeq`）を介した固定ヘッダー考慮の自動スクロール連携・各種競合／誤爆防止ガード・`Space`／IME／状態遷移時のリセット統合

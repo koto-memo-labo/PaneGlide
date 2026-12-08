@@ -27,6 +27,7 @@ interface FilePaneProps {
   isTabListOpen: boolean;
   isColumnResizeDisabled: boolean;
   isCreateFolderDisabled: boolean;
+  focusScrollSeq: number;
   marqueeRect: MarqueeRect | null;
   contextHeaderTarget: ColumnHeaderContextMenuTarget | null;
   columnActionsRef: RefObject<ColumnWidthActions | null>;
@@ -99,6 +100,7 @@ export function FilePane({
   isTabListOpen,
   isColumnResizeDisabled,
   isCreateFolderDisabled,
+  focusScrollSeq,
   marqueeRect,
   contextHeaderTarget,
   columnActionsRef,
@@ -181,6 +183,7 @@ export function FilePane({
         entries={pane.visibleEntries}
         selectedPaths={pane.selectedPathSet}
         focusedPath={pane.focusedPath}
+        focusScrollSeq={focusScrollSeq}
         renamingPath={pane.renamingPath}
         cutPaths={cutPaths}
         activeDropTargetKey={activeDropTargetKey}

@@ -33,6 +33,20 @@ export interface MarqueeRect {
   height: number;
 }
 
+/** タイプアヘッド検索の入力パラメータ */
+export interface TypeAheadSearchParams {
+  entries: readonly FileEntry[];
+  focusedPath: string | null;
+  previousBuffer: string;
+  key: string;
+}
+
+/** タイプアヘッド検索の解決結果 */
+export interface TypeAheadSearchResult {
+  nextBuffer: string;
+  matchedPath: string | null;
+}
+
 /** エラー・通知ポップアップダイアログの表示状態 */
 export interface AlertDialogState {
   title: string;
