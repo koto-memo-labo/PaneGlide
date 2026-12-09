@@ -30,6 +30,7 @@ import { useMarqueeSelection } from "./hooks/useMarqueeSelection";
 import { usePane } from "./hooks/usePane";
 import { useQuickAccess } from "./hooks/useQuickAccess";
 import { useShowHiddenFiles } from "./hooks/useShowHiddenFiles";
+import { useSpringLoadedTab } from "./hooks/useSpringLoadedTab";
 import { useToast } from "./hooks/useToast";
 import { useTypeAheadSelection } from "./hooks/useTypeAheadSelection";
 import { useVolumes } from "./hooks/useVolumes";
@@ -38,6 +39,7 @@ import {
   DropTarget,
   ExternalCopyProgress,
   ExternalDropIndicatorInfo,
+  SpringLoadDragSource,
 } from "./types/dnd";
 import {
   BeginSelfOperation,
@@ -55,6 +57,7 @@ import {
 import {
   AlertDialogState,
   AppContextMenuState,
+  BeforeNavigateContext,
   PaneController,
   PaneId,
   RefreshAfterOperationOptions,
@@ -126,6 +129,16 @@ function App() {
   const paneContainerRef = useRef<HTMLDivElement | null>(null);
   const cancelDragRef = useRef<() => void>(() => {});
   const clearExternalDragRef = useRef<() => void>(() => {});
+  const updateSpringLoadPointerRef = useRef<
+    (source: SpringLoadDragSource, clientX: number, clientY: number) => void
+  >(() => {});
+  const cancelSpringLoadRef = useRef<(source?: SpringLoadDragSource) => void>(
+    () => {},
+  );
+  const springLoadedTabSwitchRef = useRef<Record<PaneId, string | null>>({
+    left: null,
+    right: null,
+  });
   const cancelClickRenameRef = useRef<() => void>(() => {});
   const resetTypeAheadRef = useRef<() => void>(() => {});
   const cancelMarqueeRef = useRef<() => void>(() => {});
@@ -166,25 +179,52 @@ function App() {
     };
   }, []);
 
-  const handleBeforeNavigate = useCallback(() => {
-    setContextMenu(null);
-    setOpenTabListPaneId(null);
-    setIsPreviewOpen(false);
-    setSidebarRenameTarget(null);
-    cancelDragRef.current();
-    clearExternalDragRef.current();
-    cancelClickRenameRef.current();
-    resetTypeAheadRef.current();
-    cancelMarqueeRef.current();
-    hideTooltipRef.current();
-  }, []);
+  const handleBeforeNavigate = useCallback(
+    (paneId: PaneId, context?: BeforeNavigateContext) => {
+      const isSpringLoadedSwitch =
+        context?.kind === "tabSwitch" &&
+        springLoadedTabSwitchRef.current[paneId] === context.tabId;
+
+      if (isSpringLoadedSwitch) {
+        springLoadedTabSwitchRef.current[paneId] = null;
+      } else {
+        springLoadedTabSwitchRef.current[paneId] = null;
+        cancelDragRef.current();
+        clearExternalDragRef.current();
+      }
+
+      setContextMenu(null);
+      setOpenTabListPaneId(null);
+      setIsPreviewOpen(false);
+      setSidebarRenameTarget(null);
+      cancelClickRenameRef.current();
+      resetTypeAheadRef.current();
+      cancelMarqueeRef.current();
+      hideTooltipRef.current();
+    },
+    [],
+  );
+
+  const handleLeftBeforeNavigate = useCallback(
+    (context?: BeforeNavigateContext) => {
+      handleBeforeNavigate("left", context);
+    },
+    [handleBeforeNavigate],
+  );
+
+  const handleRightBeforeNavigate = useCallback(
+    (context?: BeforeNavigateContext) => {
+      handleBeforeNavigate("right", context);
+    },
+    [handleBeforeNavigate],
+  );
 
   const leftPane = usePane({
     initialLoading: true,
     homePath,
     showHidden,
     onError: setError,
-    onBeforeNavigate: handleBeforeNavigate,
+    onBeforeNavigate: handleLeftBeforeNavigate,
     onDirectoryMissing: (missingPath, fallbackPath) => {
       handlePaneDirectoryMissingRef.current("left", missingPath, fallbackPath);
     },
@@ -195,7 +235,7 @@ function App() {
     homePath,
     showHidden,
     onError: setError,
-    onBeforeNavigate: handleBeforeNavigate,
+    onBeforeNavigate: handleRightBeforeNavigate,
     onDirectoryMissing: (missingPath, fallbackPath) => {
       handlePaneDirectoryMissingRef.current("right", missingPath, fallbackPath);
     },
@@ -603,6 +643,19 @@ function App() {
     [activateDropTargetPane, transferEntries, activePaneId],
   );
 
+  const handleInternalDragPointerMove = useCallback(
+    (clientX: number, clientY: number) => {
+      updateSpringLoadPointerRef.current("internal", clientX, clientY);
+    },
+    [],
+  );
+
+  const handleInternalDragPointerEnd = useCallback(() => {
+    springLoadedTabSwitchRef.current.left = null;
+    springLoadedTabSwitchRef.current.right = null;
+    cancelSpringLoadRef.current("internal");
+  }, []);
+
   const { dragState, isDragging, handleRowPointerDown, cancelDrag } =
     useInternalDragDrop({
       disabled: isDragDisabled,
@@ -610,6 +663,8 @@ function App() {
       getPane,
       onDrop: handleInternalDrop,
       onDragOut: startExternalDragOut,
+      onDragPointerMove: handleInternalDragPointerMove,
+      onDragPointerEnd: handleInternalDragPointerEnd,
     });
   cancelDragRef.current = cancelDrag;
 
@@ -934,14 +989,69 @@ function App() {
     [activateDropTargetPane, transferEntries, activePaneId],
   );
 
+  const handleExternalDragPointerMove = useCallback(
+    (clientX: number, clientY: number) => {
+      updateSpringLoadPointerRef.current("external", clientX, clientY);
+    },
+    [],
+  );
+
+  const handleExternalDragPointerEnd = useCallback(() => {
+    springLoadedTabSwitchRef.current.left = null;
+    springLoadedTabSwitchRef.current.right = null;
+    cancelSpringLoadRef.current("external");
+  }, []);
+
   const { externalDropState, clearExternalDrag } = useExternalFileDrop({
     disabled: isExternalDropDisabled,
     shouldIgnoreEvent: shouldBlockExternalDrop,
     onDragEnter: handleExternalDragEnter,
     onDrop: handleExternalDrop,
     onActiveChange: setIsExternalDragging,
+    onDragPointerMove: handleExternalDragPointerMove,
+    onDragPointerEnd: handleExternalDragPointerEnd,
   });
   clearExternalDragRef.current = clearExternalDrag;
+
+  const isSpringLoadTabDisabled =
+    isAnyRenaming ||
+    conflictPrompt !== null ||
+    alertDialog !== null ||
+    isPreviewOpen ||
+    isAnyResizing ||
+    isMarqueeSelecting ||
+    externalCopyProgress !== null ||
+    isDraggingOut ||
+    isUndoing;
+
+  const handleSpringLoadSwitchTab = useCallback(
+    (paneId: PaneId, tabId: string) => {
+      if (paneId === "right" && !isDualPaneRef.current) {
+        return;
+      }
+      const targetPane = getPane(paneId);
+      if (
+        targetPane.activeTabId === tabId ||
+        !targetPane.tabs.some((tab) => tab.id === tabId)
+      ) {
+        return;
+      }
+      springLoadedTabSwitchRef.current[paneId] = tabId;
+      targetPane.selectTab(tabId);
+    },
+    [getPane],
+  );
+
+  const { springLoadTab, updateSpringLoadPointer, cancelSpringLoad } =
+    useSpringLoadedTab({
+      active: isDragging || isExternalDragging,
+      disabled: isSpringLoadTabDisabled,
+      isDualPane,
+      getPane,
+      onSwitchTab: handleSpringLoadSwitchTab,
+    });
+  updateSpringLoadPointerRef.current = updateSpringLoadPointer;
+  cancelSpringLoadRef.current = cancelSpringLoad;
 
   const watchedPaths = useMemo(() => {
     const candidates = [leftPane.currentPath];
@@ -1330,6 +1440,7 @@ function App() {
     setOpenTabListPaneId(null);
     setIsPreviewOpen(false);
     setSidebarRenameTarget(null);
+    springLoadedTabSwitchRef.current = { left: null, right: null };
     cancelDragRef.current();
     clearExternalDragRef.current();
     cancelClickRenameRef.current();
@@ -2991,6 +3102,9 @@ function App() {
                   ? contextMenu.target.tabId
                   : null
               }
+              springLoadTabId={
+                springLoadTab?.paneId === "left" ? springLoadTab.tabId : null
+              }
               isAddressContextTarget={
                 contextMenu?.scope === "address" &&
                 contextMenu.paneId === "left"
@@ -3082,6 +3196,11 @@ function App() {
                     contextMenu?.scope === "tab" &&
                     contextMenu.paneId === "right"
                       ? contextMenu.target.tabId
+                      : null
+                  }
+                  springLoadTabId={
+                    springLoadTab?.paneId === "right"
+                      ? springLoadTab.tabId
                       : null
                   }
                   isAddressContextTarget={

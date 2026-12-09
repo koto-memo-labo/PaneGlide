@@ -8,7 +8,7 @@ import {
   SortConfig,
   SortField,
 } from "../types/file";
-import { PaneController } from "../types/pane";
+import { BeforeNavigateContext, PaneController } from "../types/pane";
 import { NavigateOption, NavigateResult } from "../types/tab";
 import { sortEntries } from "../utils/format";
 import {
@@ -22,7 +22,7 @@ interface UsePaneOptions {
   homePath: string;
   showHidden: boolean;
   onError: (message: string | null) => void;
-  onBeforeNavigate?: () => void;
+  onBeforeNavigate?: (context?: BeforeNavigateContext) => void;
   onDirectoryMissing?: (missingPath: string, fallbackPath: string) => void;
 }
 
@@ -286,7 +286,7 @@ export function usePane({
       requestSeqRef.current = seq;
       setLoading(true);
       onError(null);
-      onBeforeNavigate?.();
+      onBeforeNavigate?.({ kind: "navigate" });
       cancelRename();
 
       try {
@@ -333,7 +333,7 @@ export function usePane({
 
     clearSelection();
     cancelRename();
-    onBeforeNavigate?.();
+    onBeforeNavigate?.({ kind: "tabSwitch", tabId: activeTabId });
     onError(null);
 
     if (document.activeElement === addressInputRef.current) {

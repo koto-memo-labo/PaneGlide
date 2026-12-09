@@ -31,6 +31,8 @@ interface UseInternalDragDropOptions {
   getPane: (paneId: PaneId) => PaneController;
   onDrop: (items: DragItem[], target: DropTarget, mode: TransferMode) => void;
   onDragOut?: (items: DragItem[]) => void;
+  onDragPointerMove?: (clientX: number, clientY: number) => void;
+  onDragPointerEnd?: () => void;
 }
 
 /** 座標がブラウザウィンドウの境界外へ出ているか判定する */
@@ -72,14 +74,10 @@ function isDragHandleTarget(target: EventTarget | null): boolean {
 /** ドロップ先が現在のドラッグ内容と転送モードに対して有効か判定する */
 function isValidDropTarget(
   items: DragItem[],
-  sourcePaneId: PaneId,
   target: DropTarget,
   mode: TransferMode,
 ): boolean {
   if (items.length === 0 || normalizePath(target.path).length === 0) {
-    return false;
-  }
-  if (target.kind === "paneArea" && target.paneId === sourcePaneId) {
     return false;
   }
   if (
@@ -99,7 +97,6 @@ function isValidDropTarget(
 /** 座標・修飾キー・ボリューム構成から有効なドロップ先と最終転送モードを解決する */
 function resolveDropResolution(
   items: DragItem[],
-  sourcePaneId: PaneId,
   clientX: number,
   clientY: number,
   baseMode: TransferMode,
@@ -119,7 +116,7 @@ function resolveDropResolution(
   // 異なるボリューム間の D&D は修飾キーに関わらず常にコピー固定とする
   const effectiveMode: TransferMode = crossVolume ? "copy" : baseMode;
 
-  if (!isValidDropTarget(items, sourcePaneId, candidate, effectiveMode)) {
+  if (!isValidDropTarget(items, candidate, effectiveMode)) {
     return { dropTarget: null, mode: baseMode };
   }
 
@@ -133,6 +130,8 @@ export function useInternalDragDrop({
   getPane,
   onDrop,
   onDragOut,
+  onDragPointerMove,
+  onDragPointerEnd,
 }: UseInternalDragDropOptions) {
   const [dragState, setDragState] = useState<ActiveDragState | null>(null);
   const [isTracking, setIsTracking] = useState(false);
@@ -149,12 +148,17 @@ export function useInternalDragDrop({
   onDropRef.current = onDrop;
   const onDragOutRef = useRef(onDragOut);
   onDragOutRef.current = onDragOut;
+  const onDragPointerMoveRef = useRef(onDragPointerMove);
+  onDragPointerMoveRef.current = onDragPointerMove;
+  const onDragPointerEndRef = useRef(onDragPointerEnd);
+  onDragPointerEndRef.current = onDragPointerEnd;
 
   const cancelDrag = useCallback(() => {
     pendingRef.current = null;
     dragStateRef.current = null;
     setDragState(null);
     setIsTracking(false);
+    onDragPointerEndRef.current?.();
   }, []);
 
   useEffect(() => {
@@ -291,7 +295,6 @@ export function useInternalDragDrop({
         const baseMode: TransferMode = event.altKey ? "copy" : "move";
         const { dropTarget, mode } = resolveDropResolution(
           items,
-          pending.sourcePaneId,
           event.clientX,
           event.clientY,
           baseMode,
@@ -317,6 +320,7 @@ export function useInternalDragDrop({
           return;
         }
         setDragState(nextState);
+        onDragPointerMoveRef.current?.(event.clientX, event.clientY);
         event.preventDefault();
         return;
       }
@@ -334,7 +338,6 @@ export function useInternalDragDrop({
       const baseMode: TransferMode = event.altKey ? "copy" : "move";
       const { dropTarget, mode } = resolveDropResolution(
         active.items,
-        active.sourcePaneId,
         event.clientX,
         event.clientY,
         baseMode,
@@ -349,6 +352,7 @@ export function useInternalDragDrop({
       };
       dragStateRef.current = nextState;
       setDragState(nextState);
+      onDragPointerMoveRef.current?.(event.clientX, event.clientY);
     };
 
     const handleDocumentLeave = (event: MouseEvent | PointerEvent) => {
@@ -372,7 +376,6 @@ export function useInternalDragDrop({
       const baseMode: TransferMode = event.altKey ? "copy" : "move";
       const { dropTarget: finalTarget, mode: finalMode } = resolveDropResolution(
         active.items,
-        active.sourcePaneId,
         event.clientX,
         event.clientY,
         baseMode,
@@ -402,7 +405,6 @@ export function useInternalDragDrop({
       const baseMode: TransferMode = altKey ? "copy" : "move";
       const { dropTarget, mode } = resolveDropResolution(
         active.items,
-        active.sourcePaneId,
         active.clientX,
         active.clientY,
         baseMode,

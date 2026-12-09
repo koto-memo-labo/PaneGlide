@@ -64,3 +64,12 @@ export interface ExternalCopyProgress {
 export interface ExternalDragEndedPayload {
   operation: string;
 }
+
+/** ドラッグ中のホバー切替対象タブ情報 */
+export interface SpringLoadedTabTarget {
+  paneId: PaneId;
+  tabId: string;
+}
+
+/** スプリングロードタブ待機を発火させたドラッグ種別 */
+export type SpringLoadDragSource = "internal" | "external";

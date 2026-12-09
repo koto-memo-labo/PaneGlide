@@ -18,6 +18,11 @@ import {
 /** ペインの識別子 */
 export type PaneId = "left" | "right";
 
+/** ナビゲーション・タブ切替直前通知の種別コンテキスト */
+export type BeforeNavigateContext =
+  | { kind: "navigate" }
+  | { kind: "tabSwitch"; tabId: string };
+
 /** 矩形選択開始前の選択状態スナップショット */
 export interface SelectionSnapshot {
   selectedPaths: string[];

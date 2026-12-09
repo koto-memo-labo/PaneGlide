@@ -7,13 +7,16 @@ import {
   useRef,
   useState,
 } from "react";
+import { PaneId } from "../types/pane";
 import { TabItem } from "../types/tab";
 
 interface TabBarProps {
+  paneId: PaneId;
   tabs: TabItem[];
   activeTabId: string;
   homePath: string;
   contextTabId: string | null;
+  springLoadTabId: string | null;
   isTabListOpen: boolean;
   onSelectTab: (tabId: string) => void;
   onAddTab: () => void;
@@ -66,10 +69,12 @@ function getTabLabel(path: string, homePath: string): string {
 
 /** メイン画面上部に配置するタブバーコンポーネント */
 export function TabBar({
+  paneId,
   tabs,
   activeTabId,
   homePath,
   contextTabId,
+  springLoadTabId,
   isTabListOpen,
   onSelectTab,
   onAddTab,
@@ -304,10 +309,16 @@ export function TabBar({
     });
   }, []);
 
+  const hasSpringLoadTarget =
+    springLoadTabId !== null &&
+    springLoadTabId !== activeTabId &&
+    tabs.some((tab) => tab.id === springLoadTabId);
+
   const scrollWrapperClassName = [
     "tab-scroll-wrapper",
     overflowState.canScrollLeft ? "can-scroll-left" : "",
     overflowState.canScrollRight ? "can-scroll-right" : "",
+    hasSpringLoadTarget ? "has-spring-load-target" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -337,11 +348,13 @@ export function TabBar({
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             const isContextTarget = tab.id === contextTabId;
+            const isSpringLoadTarget = !isActive && tab.id === springLoadTabId;
             const label = getTabLabel(tab.currentPath, homePath);
             const tabClassName = [
               "tab-item",
               isActive ? "active" : "",
               isContextTarget ? "context-target" : "",
+              isSpringLoadTarget ? "spring-load-target" : "",
             ]
               .filter(Boolean)
               .join(" ");
@@ -354,6 +367,9 @@ export function TabBar({
                 aria-selected={isActive}
                 className={tabClassName}
                 title={tab.currentPath}
+                data-tab-switch-pane-id={paneId}
+                data-tab-switch-tab-id={tab.id}
+                data-tab-switch-active={isActive ? "true" : "false"}
                 onClick={() => onSelectTab(tab.id)}
                 onMouseDown={(event) => {
                   if (event.button === 1) {
@@ -381,6 +397,7 @@ export function TabBar({
                 <button
                   type="button"
                   className="tab-close"
+                  data-tab-switch-ignore="true"
                   disabled={!canCloseTab}
                   title={canCloseTab ? "タブを閉じる (⌘W)" : undefined}
                   aria-label={`${label || "タブ"} を閉じる`}

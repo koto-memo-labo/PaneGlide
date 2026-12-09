@@ -1,4 +1,4 @@
-import { DropTarget, DropTargetKind } from "../types/dnd";
+import { DropTarget, DropTargetKind, SpringLoadedTabTarget } from "../types/dnd";
 import { VolumeInfo } from "../types/file";
 import { PaneId } from "../types/pane";
 import {
@@ -163,4 +163,48 @@ export function resolveDropTargetLabel(
     return "ホーム";
   }
   return getBaseName(normalizedTarget);
+}
+
+/** 指定座標の直下にある最前面の非アクティブタブ（スプリングロード切替対象）を検出する */
+export function findSpringLoadedTabAtPoint(
+  clientX: number,
+  clientY: number,
+): SpringLoadedTabTarget | null {
+  const elements = document.elementsFromPoint(clientX, clientY);
+  const visited = new Set<Element>();
+
+  for (const element of elements) {
+    let current: Element | null = element;
+    while (current !== null) {
+      if (visited.has(current)) {
+        break;
+      }
+      visited.add(current);
+
+      if (current instanceof HTMLElement) {
+        if (current.dataset.tabSwitchIgnore === "true") {
+          return null;
+        }
+        const { tabSwitchPaneId, tabSwitchTabId, tabSwitchActive } =
+          current.dataset;
+        if (
+          (tabSwitchPaneId === "left" || tabSwitchPaneId === "right") &&
+          tabSwitchTabId !== undefined &&
+          tabSwitchTabId.length > 0
+        ) {
+          if (tabSwitchActive === "true") {
+            return null;
+          }
+          return {
+            paneId: tabSwitchPaneId,
+            tabId: tabSwitchTabId,
+          };
+        }
+      }
+
+      current = current.parentElement;
+    }
+  }
+
+  return null;
 }

@@ -23,6 +23,7 @@ interface FilePaneProps {
   activeDropTargetKey: string | null;
   externalDropIndicator: ExternalDropIndicatorInfo | null;
   contextTabId: string | null;
+  springLoadTabId: string | null;
   isAddressContextTarget: boolean;
   isTabListOpen: boolean;
   isColumnResizeDisabled: boolean;
@@ -96,6 +97,7 @@ export function FilePane({
   activeDropTargetKey,
   externalDropIndicator,
   contextTabId,
+  springLoadTabId,
   isAddressContextTarget,
   isTabListOpen,
   isColumnResizeDisabled,
@@ -141,10 +143,12 @@ export function FilePane({
       }}
     >
       <TabBar
+        paneId={paneId}
         tabs={pane.tabs}
         activeTabId={pane.activeTabId}
         homePath={homePath}
         contextTabId={contextTabId}
+        springLoadTabId={springLoadTabId}
         isTabListOpen={isTabListOpen}
         onSelectTab={pane.selectTab}
         onAddTab={pane.handleAddTab}

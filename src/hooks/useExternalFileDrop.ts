@@ -11,6 +11,8 @@ interface UseExternalFileDropOptions {
   onDragEnter?: () => void;
   onDrop: (paths: string[], target: DropTarget) => void;
   onActiveChange?: (isActive: boolean) => void;
+  onDragPointerMove?: (clientX: number, clientY: number) => void;
+  onDragPointerEnd?: () => void;
 }
 
 /** バックエンド取得前のフォールバック用 Y 座標オフセット（タイトルバー高さ相当）を返す */
@@ -48,6 +50,8 @@ export function useExternalFileDrop({
   onDragEnter,
   onDrop,
   onActiveChange,
+  onDragPointerMove,
+  onDragPointerEnd,
 }: UseExternalFileDropOptions) {
   const [externalDropState, setExternalDropState] =
     useState<ExternalDropState | null>(null);
@@ -67,6 +71,10 @@ export function useExternalFileDrop({
   onDropRef.current = onDrop;
   const onActiveChangeRef = useRef(onActiveChange);
   onActiveChangeRef.current = onActiveChange;
+  const onDragPointerMoveRef = useRef(onDragPointerMove);
+  onDragPointerMoveRef.current = onDragPointerMove;
+  const onDragPointerEndRef = useRef(onDragPointerEnd);
+  onDragPointerEndRef.current = onDragPointerEnd;
 
   const getCurrentDropYOffset = useCallback((): number => {
     return yOffsetRef.current ?? getFallbackDropYOffset();
@@ -109,6 +117,10 @@ export function useExternalFileDrop({
             dropTarget: nextTarget,
           });
         }
+        onDragPointerMoveRef.current?.(
+          lastPositionRef.current.x,
+          lastPositionRef.current.y - nextOffset,
+        );
       }
     } catch {
       // 非 Tauri 環境や取得失敗時はウィンドウ寸法差フォールバックを使用する
@@ -120,6 +132,7 @@ export function useExternalFileDrop({
     dropTargetKeyRef.current = null;
     lastPositionRef.current = null;
     setExternalDropState(null);
+    onDragPointerEndRef.current?.();
     onActiveChangeRef.current?.(false);
   }, []);
 
@@ -165,10 +178,11 @@ export function useExternalFileDrop({
             onDragEnterRef.current?.();
             activePathsRef.current = payload.paths;
             lastPositionRef.current = payload.position;
+            const yOffset = getCurrentDropYOffset();
             const dropTarget = resolveExternalDropTarget(
               payload.paths,
               payload.position,
-              getCurrentDropYOffset(),
+              yOffset,
             );
             dropTargetKeyRef.current = dropTarget?.key ?? null;
             setExternalDropState({
@@ -176,6 +190,10 @@ export function useExternalFileDrop({
               dropTarget,
             });
             onActiveChangeRef.current?.(true);
+            onDragPointerMoveRef.current?.(
+              payload.position.x,
+              payload.position.y - yOffset,
+            );
             void refreshYOffset();
             return;
           }
@@ -193,10 +211,15 @@ export function useExternalFileDrop({
               return;
             }
             lastPositionRef.current = payload.position;
+            const yOffset = getCurrentDropYOffset();
+            onDragPointerMoveRef.current?.(
+              payload.position.x,
+              payload.position.y - yOffset,
+            );
             const dropTarget = resolveExternalDropTarget(
               currentPaths,
               payload.position,
-              getCurrentDropYOffset(),
+              yOffset,
             );
             const nextKey = dropTarget?.key ?? null;
             if (nextKey === dropTargetKeyRef.current) {
