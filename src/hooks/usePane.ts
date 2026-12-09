@@ -8,7 +8,11 @@ import {
   SortConfig,
   SortField,
 } from "../types/file";
-import { BeforeNavigateContext, PaneController } from "../types/pane";
+import {
+  BeforeNavigateContext,
+  PaneController,
+  PaneSnapshot,
+} from "../types/pane";
 import { NavigateOption, NavigateResult } from "../types/tab";
 import { sortEntries } from "../utils/format";
 import {
@@ -47,6 +51,15 @@ export function usePane({
 
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const requestSeqRef = useRef(0);
+  const skipActiveTabLoadIdRef = useRef<string | null>(null);
+  const parentPathRef = useRef<string | null>(parentPath);
+  parentPathRef.current = parentPath;
+  const entriesRef = useRef<FileEntry[]>(entries);
+  entriesRef.current = entries;
+  const sortRef = useRef<SortConfig>(sort);
+  sortRef.current = sort;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const homePathRef = useRef(homePath);
   homePathRef.current = homePath;
   const prevShowHiddenRef = useRef(showHidden);
@@ -61,6 +74,8 @@ export function usePane({
     canGoForward,
     initializeTabs,
     resetTabs,
+    getTabsSnapshot,
+    replaceTabsState,
     openNewTab,
     selectTab,
     selectAdjacentTab,
@@ -152,6 +167,7 @@ export function usePane({
     async (nextSelectedPaths?: string[]) => {
       const capturedTabId = activeTabIdRef.current;
       const capturedPath = activeTabPathRef.current;
+      const capturedSeq = requestSeqRef.current;
       if (capturedPath.length === 0 || capturedTabId.length === 0) {
         return;
       }
@@ -161,6 +177,7 @@ export function usePane({
           path: capturedPath,
         });
         if (
+          requestSeqRef.current !== capturedSeq ||
           activeTabIdRef.current !== capturedTabId ||
           activeTabPathRef.current !== capturedPath
         ) {
@@ -187,6 +204,7 @@ export function usePane({
         }
       } catch (err) {
         if (
+          requestSeqRef.current !== capturedSeq ||
           activeTabIdRef.current !== capturedTabId ||
           activeTabPathRef.current !== capturedPath
         ) {
@@ -198,6 +216,7 @@ export function usePane({
             homePathRef.current,
           );
           if (
+            requestSeqRef.current !== capturedSeq ||
             activeTabIdRef.current !== capturedTabId ||
             activeTabPathRef.current !== capturedPath
           ) {
@@ -284,6 +303,7 @@ export function usePane({
 
       const seq = requestSeqRef.current + 1;
       requestSeqRef.current = seq;
+      skipActiveTabLoadIdRef.current = null;
       setLoading(true);
       onError(null);
       onBeforeNavigate?.({ kind: "navigate" });
@@ -325,6 +345,11 @@ export function usePane({
     if (activeTabId.length === 0) {
       return;
     }
+
+    if (skipActiveTabLoadIdRef.current === activeTabId) {
+      return;
+    }
+    skipActiveTabLoadIdRef.current = null;
 
     const targetPath = activeTabPathRef.current;
     if (targetPath.length === 0) {
@@ -413,6 +438,7 @@ export function usePane({
 
   const initialize = useCallback(
     (initialPath: string) => {
+      skipActiveTabLoadIdRef.current = null;
       initializeTabs(initialPath);
     },
     [initializeTabs],
@@ -420,13 +446,73 @@ export function usePane({
 
   const reset = useCallback(() => {
     requestSeqRef.current += 1;
+    skipActiveTabLoadIdRef.current = null;
     resetTabs();
+    activeTabIdRef.current = "";
+    activeTabPathRef.current = "";
+    parentPathRef.current = null;
+    entriesRef.current = [];
+    loadingRef.current = false;
     setParentPath(null);
     setEntries([]);
     setLoading(false);
     setRenamingPath(null);
     clearSelection();
   }, [resetTabs, clearSelection]);
+
+  const getPaneSnapshot = useCallback((): PaneSnapshot => {
+    const tabsSnapshot = getTabsSnapshot();
+    return {
+      tabs: tabsSnapshot.tabs,
+      activeTabId: tabsSnapshot.activeTabId,
+      parentPath: parentPathRef.current,
+      entries: [...entriesRef.current],
+      sort: { ...sortRef.current },
+      selection: getSelectionSnapshot(),
+      loading: loadingRef.current,
+    };
+  }, [getTabsSnapshot, getSelectionSnapshot]);
+
+  const adoptPaneSnapshot = useCallback(
+    (snapshot: PaneSnapshot) => {
+      requestSeqRef.current += 1;
+
+      const { activeTabId: nextActiveTabId, activePath: nextActivePath } =
+        replaceTabsState(snapshot.tabs, snapshot.activeTabId);
+
+      activeTabIdRef.current = nextActiveTabId;
+      activeTabPathRef.current = nextActivePath;
+
+      const nextEntries = [...snapshot.entries];
+      const nextSort: SortConfig = { ...snapshot.sort };
+
+      parentPathRef.current = snapshot.parentPath;
+      entriesRef.current = nextEntries;
+      sortRef.current = nextSort;
+      loadingRef.current = snapshot.loading;
+
+      setParentPath(snapshot.parentPath);
+      setEntries(nextEntries);
+      setSort(nextSort);
+      setLoading(snapshot.loading);
+      setRenamingPath(null);
+      onError(null);
+
+      if (document.activeElement === addressInputRef.current) {
+        addressInputRef.current?.blur();
+      }
+      setAddressResetSeq((prev) => prev + 1);
+
+      if (!snapshot.loading && nextActiveTabId.length > 0) {
+        skipActiveTabLoadIdRef.current = nextActiveTabId;
+        restoreSelectionSnapshot(snapshot.selection);
+      } else {
+        skipActiveTabLoadIdRef.current = null;
+        clearSelection();
+      }
+    },
+    [replaceTabsState, restoreSelectionSnapshot, clearSelection, onError],
+  );
 
   const canGoUp = parentPath !== null;
 
@@ -535,6 +621,8 @@ export function usePane({
     addressResetSeq,
     initialize,
     reset,
+    getPaneSnapshot,
+    adoptPaneSnapshot,
     navigateTo,
     resetAddressInput,
     refreshDirectory,

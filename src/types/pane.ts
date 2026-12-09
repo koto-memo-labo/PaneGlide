@@ -30,6 +30,17 @@ export interface SelectionSnapshot {
   focusedPath: string | null;
 }
 
+/** 1ペイン分の状態引き継ぎ用スナップショット */
+export interface PaneSnapshot {
+  tabs: TabItem[];
+  activeTabId: string;
+  parentPath: string | null;
+  entries: FileEntry[];
+  sort: SortConfig;
+  selection: SelectionSnapshot;
+  loading: boolean;
+}
+
 /** 矩形範囲選択の描画座標（コンテナ内コンテンツ座標系） */
 export interface MarqueeRect {
   left: number;
@@ -134,6 +145,8 @@ export interface PaneController {
   addressResetSeq: number;
   initialize: (initialPath: string) => void;
   reset: () => void;
+  getPaneSnapshot: () => PaneSnapshot;
+  adoptPaneSnapshot: (snapshot: PaneSnapshot) => void;
   navigateTo: (path: string, option?: NavigateOption) => Promise<NavigateResult>;
   resetAddressInput: () => void;
   refreshDirectory: (nextSelectedPaths?: string[]) => Promise<void>;

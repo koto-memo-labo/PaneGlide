@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   BatchTrashResult,
   BeginSelfOperation,
+  ClipboardItem,
   ClipboardState,
   ConflictAction,
   ConflictPromptState,
@@ -201,26 +202,26 @@ export function useFileOperations({
     [],
   );
 
-  const copySelected = useCallback(
-    (paneId: PaneId = activePaneId) => {
-      const { selectedEntries } = getPane(paneId);
-      if (selectedEntries.length === 0) {
+  const copyItems = useCallback(
+    (items: ClipboardItem[]) => {
+      if (items.length === 0) {
         return;
       }
       onError(null);
+      const copiedItems = items.map((item) => ({
+        path: item.path,
+        name: item.name,
+        isDir: item.isDir,
+      }));
       setInternalClipboard({
         mode: "copy",
-        items: selectedEntries.map((entry) => ({
-          path: entry.path,
-          name: entry.name,
-          isDir: entry.is_dir,
-        })),
+        items: copiedItems,
       });
       setExternalClipboardState(null);
 
       clipboardOpSeqRef.current += 1;
       const seq = clipboardOpSeqRef.current;
-      const paths = selectedEntries.map((entry) => entry.path);
+      const paths = copiedItems.map((item) => item.path);
       const writePromise = (async () => {
         try {
           const nextChangeCount = await invoke<number>(
@@ -240,29 +241,23 @@ export function useFileOperations({
       })();
       pendingClipboardWriteRef.current = writePromise;
     },
-    [
-      activePaneId,
-      getPane,
-      onError,
-      setExternalClipboardState,
-      setInternalClipboard,
-    ],
+    [onError, setExternalClipboardState, setInternalClipboard],
   );
 
-  const cutSelected = useCallback(
-    (paneId: PaneId = activePaneId) => {
-      const { selectedEntries } = getPane(paneId);
-      if (selectedEntries.length === 0) {
+  const cutItems = useCallback(
+    (items: ClipboardItem[]) => {
+      if (items.length === 0) {
         return;
       }
       onError(null);
+      const cutTargetItems = items.map((item) => ({
+        path: item.path,
+        name: item.name,
+        isDir: item.isDir,
+      }));
       setInternalClipboard({
         mode: "cut",
-        items: selectedEntries.map((entry) => ({
-          path: entry.path,
-          name: entry.name,
-          isDir: entry.is_dir,
-        })),
+        items: cutTargetItems,
       });
       setExternalClipboardState(null);
 
@@ -285,13 +280,41 @@ export function useFileOperations({
       })();
       pendingClipboardWriteRef.current = clearPromise;
     },
-    [
-      activePaneId,
-      getPane,
-      onError,
-      setExternalClipboardState,
-      setInternalClipboard,
-    ],
+    [onError, setExternalClipboardState, setInternalClipboard],
+  );
+
+  const copySelected = useCallback(
+    (paneId: PaneId = activePaneId) => {
+      const { selectedEntries } = getPane(paneId);
+      if (selectedEntries.length === 0) {
+        return;
+      }
+      copyItems(
+        selectedEntries.map((entry) => ({
+          path: entry.path,
+          name: entry.name,
+          isDir: entry.is_dir,
+        })),
+      );
+    },
+    [activePaneId, getPane, copyItems],
+  );
+
+  const cutSelected = useCallback(
+    (paneId: PaneId = activePaneId) => {
+      const { selectedEntries } = getPane(paneId);
+      if (selectedEntries.length === 0) {
+        return;
+      }
+      cutItems(
+        selectedEntries.map((entry) => ({
+          path: entry.path,
+          name: entry.name,
+          isDir: entry.is_dir,
+        })),
+      );
+    },
+    [activePaneId, getPane, cutItems],
   );
 
   const clearClipboard = useCallback(() => {
@@ -1439,6 +1462,8 @@ export function useFileOperations({
     hasPasteableClipboard,
     conflictPrompt,
     isUndoing,
+    copyItems,
+    cutItems,
     copySelected,
     cutSelected,
     clearClipboard,

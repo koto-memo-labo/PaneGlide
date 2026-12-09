@@ -61,6 +61,63 @@ export function useTabs() {
     setActiveTabId("");
   }, []);
 
+  const getTabsSnapshot = useCallback((): {
+    tabs: TabItem[];
+    activeTabId: string;
+  } => {
+    return {
+      tabs: tabsRef.current.map((tab) => ({
+        ...tab,
+        history: [...tab.history],
+      })),
+      activeTabId: activeTabIdRef.current,
+    };
+  }, []);
+
+  const replaceTabsState = useCallback(
+    (
+      sourceTabs: TabItem[],
+      sourceActiveTabId: string,
+    ): { activeTabId: string; activePath: string } => {
+      if (sourceTabs.length === 0) {
+        tabsRef.current = [];
+        activeTabIdRef.current = "";
+        setTabs([]);
+        setActiveTabId("");
+        return { activeTabId: "", activePath: "" };
+      }
+
+      let nextActiveTabId = "";
+      let nextActivePath = "";
+      const nextTabs: TabItem[] = sourceTabs.map((tab) => {
+        const nextId = createTabId();
+        const clonedTab: TabItem = {
+          id: nextId,
+          currentPath: tab.currentPath,
+          history: [...tab.history],
+          historyIndex: tab.historyIndex,
+        };
+        if (tab.id === sourceActiveTabId) {
+          nextActiveTabId = nextId;
+          nextActivePath = clonedTab.currentPath;
+        }
+        return clonedTab;
+      });
+
+      if (nextActiveTabId.length === 0) {
+        nextActiveTabId = nextTabs[0].id;
+        nextActivePath = nextTabs[0].currentPath;
+      }
+
+      tabsRef.current = nextTabs;
+      activeTabIdRef.current = nextActiveTabId;
+      setTabs(nextTabs);
+      setActiveTabId(nextActiveTabId);
+      return { activeTabId: nextActiveTabId, activePath: nextActivePath };
+    },
+    [createTabId],
+  );
+
   const openNewTab = useCallback(
     (path: string): string | null => {
       if (path.length === 0) {
@@ -389,6 +446,8 @@ export function useTabs() {
     canGoForward,
     initializeTabs,
     resetTabs,
+    getTabsSnapshot,
+    replaceTabsState,
     openNewTab,
     selectTab,
     selectAdjacentTab,

@@ -4,6 +4,7 @@ import { ExternalDropIndicatorInfo } from "../types/dnd";
 import {
   QuickAccessEntry,
   SidebarContextMenuTarget,
+  SidebarFocusedFolder,
   SidebarRenameTarget,
   SubdirectoryEntry,
   TreeRoot,
@@ -27,10 +28,14 @@ interface SidebarProps {
   childrenMap: Record<string, SubdirectoryEntry[]>;
   loadingPaths: Set<string>;
   contextTarget: SidebarContextMenuTarget | null;
+  focusedFolder: SidebarFocusedFolder | null;
   renamingTarget: SidebarRenameTarget | null;
+  cutPaths: Set<string>;
   activeDropTargetKey: string | null;
   externalDropIndicator: ExternalDropIndicatorInfo | null;
   onNavigate: (path: string) => void;
+  onFocusFolder: (target: SidebarFocusedFolder) => void;
+  onClearFolderFocus: () => void;
   onEjectVolume: (volume: VolumeInfo) => void;
   onToggleExpand: (path: string) => void;
   onItemContextMenu: (
@@ -160,10 +165,13 @@ interface TreeNodeProps {
   childrenMap: Record<string, SubdirectoryEntry[]>;
   loadingPaths: Set<string>;
   contextTarget: SidebarContextMenuTarget | null;
+  focusedFolder: SidebarFocusedFolder | null;
   renamingTarget: SidebarRenameTarget | null;
+  cutPathKeys: ReadonlySet<string>;
   activeDropTargetKey: string | null;
   appIcons: ReadonlyMap<string, string>;
   onNavigate: (path: string) => void;
+  onFocusFolder: (target: SidebarFocusedFolder) => void;
   onToggleExpand: (path: string) => void;
   onItemContextMenu: (
     event: MouseEvent<HTMLElement>,
@@ -186,10 +194,13 @@ function TreeNode({
   childrenMap,
   loadingPaths,
   contextTarget,
+  focusedFolder,
   renamingTarget,
+  cutPathKeys,
   activeDropTargetKey,
   appIcons,
   onNavigate,
+  onFocusFolder,
   onToggleExpand,
   onItemContextMenu,
   onRenameCommit,
@@ -214,9 +225,18 @@ function TreeNode({
     contextTarget?.kind === targetKind &&
     contextTarget.rootPath === rootPath &&
     contextTarget.path === path;
+  const isFocused =
+    !isRoot &&
+    focusedFolder !== null &&
+    focusedFolder.rootPath === rootPath &&
+    focusedFolder.path === path;
+  const isCut =
+    !isRoot && cutPathKeys.has(normalizePath(path).normalize("NFC"));
   const rowClassName = [
     "tree-row",
     isActive ? "active" : "",
+    isFocused ? "focused" : "",
+    isCut ? "cut" : "",
     isContextTarget ? "context-target" : "",
     isDropTarget ? "drop-target" : "",
     isRenaming ? "renaming" : "",
@@ -236,6 +256,8 @@ function TreeNode({
         ref={rowRef}
         className={rowClassName}
         style={{ paddingLeft: `${depth * 14 + 6}px` }}
+        tabIndex={isRoot ? undefined : -1}
+        data-tree-folder-row={isRoot ? undefined : "true"}
         data-drop-target-path={path}
         data-drop-target-kind={targetKind}
         data-drop-target-key={dropTargetKey}
@@ -243,6 +265,10 @@ function TreeNode({
         onClick={() => {
           if (isRenaming) {
             return;
+          }
+          if (!isRoot) {
+            rowRef.current?.focus({ preventScroll: true });
+            onFocusFolder({ rootPath, path, name });
           }
           onNavigate(path);
         }}
@@ -319,10 +345,13 @@ function TreeNode({
               childrenMap={childrenMap}
               loadingPaths={loadingPaths}
               contextTarget={contextTarget}
+              focusedFolder={focusedFolder}
               renamingTarget={renamingTarget}
+              cutPathKeys={cutPathKeys}
               activeDropTargetKey={activeDropTargetKey}
               appIcons={appIcons}
               onNavigate={onNavigate}
+              onFocusFolder={onFocusFolder}
               onToggleExpand={onToggleExpand}
               onItemContextMenu={onItemContextMenu}
               onRenameCommit={onRenameCommit}
@@ -346,10 +375,14 @@ export function Sidebar({
   childrenMap,
   loadingPaths,
   contextTarget,
+  focusedFolder,
   renamingTarget,
+  cutPaths,
   activeDropTargetKey,
   externalDropIndicator,
   onNavigate,
+  onFocusFolder,
+  onClearFolderFocus,
   onEjectVolume,
   onToggleExpand,
   onItemContextMenu,
@@ -358,6 +391,15 @@ export function Sidebar({
 }: SidebarProps) {
   const normalizedCurrentPath = normalizePath(currentPath);
   const normalizedCurrentKey = normalizedCurrentPath.normalize("NFC");
+  const cutPathKeys = useMemo(
+    () =>
+      new Set(
+        Array.from(cutPaths, (itemPath) =>
+          normalizePath(itemPath).normalize("NFC"),
+        ),
+      ),
+    [cutPaths],
+  );
 
   const appIconTargets = useMemo(() => {
     const targets: Array<{ path: string }> = [];
@@ -380,6 +422,24 @@ export function Sidebar({
     <aside
       className="sidebar"
       aria-label="ナビゲーションペイン"
+      onMouseDownCapture={(event) => {
+        const targetElement =
+          event.target instanceof Element
+            ? event.target
+            : event.target instanceof Node
+              ? event.target.parentElement
+              : null;
+        if (targetElement === null) {
+          onClearFolderFocus();
+          return;
+        }
+        if (targetElement.closest(".tree-toggle, .rename-input") !== null) {
+          return;
+        }
+        if (targetElement.closest("[data-tree-folder-row='true']") === null) {
+          onClearFolderFocus();
+        }
+      }}
       onContextMenu={(event) => event.preventDefault()}
     >
       <div className="sidebar-scroll">
@@ -566,10 +626,13 @@ export function Sidebar({
                 childrenMap={childrenMap}
                 loadingPaths={loadingPaths}
                 contextTarget={contextTarget}
+                focusedFolder={focusedFolder}
                 renamingTarget={renamingTarget}
+                cutPathKeys={cutPathKeys}
                 activeDropTargetKey={activeDropTargetKey}
                 appIcons={appIcons}
                 onNavigate={onNavigate}
+                onFocusFolder={onFocusFolder}
                 onToggleExpand={onToggleExpand}
                 onItemContextMenu={onItemContextMenu}
                 onRenameCommit={onRenameCommit}

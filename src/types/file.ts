@@ -236,6 +236,13 @@ export interface SidebarRenameTarget {
   path: string;
 }
 
+/** 左サイドバーのフォルダ階層ツリーでフォーカス中のサブフォルダ対象 */
+export interface SidebarFocusedFolder {
+  rootPath: string;
+  path: string;
+  name: string;
+}
+
 /** 右クリックメニューの対象 */
 export type ContextMenuTarget =
   | { kind: "entry"; entry: FileEntry }

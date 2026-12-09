@@ -137,9 +137,22 @@ export function FilePane({
       style={isDualPane ? { flex: `${flexRatio} 1 0%` } : undefined}
       aria-label={paneId === "left" ? "左ペイン" : "右ペイン"}
       onMouseDownCapture={(event) => {
-        if (event.button === 0) {
-          onActivate(paneId);
+        if (event.button !== 0) {
+          return;
         }
+        const targetElement =
+          event.target instanceof Element
+            ? event.target
+            : event.target instanceof Node
+              ? event.target.parentElement
+              : null;
+        if (
+          targetElement !== null &&
+          targetElement.closest("[data-prevent-pane-activate='true']") !== null
+        ) {
+          return;
+        }
+        onActivate(paneId);
       }}
     >
       <TabBar

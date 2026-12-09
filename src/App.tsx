@@ -50,7 +50,9 @@ import {
   FsChangedPayload,
   QuickAccessItem,
   SidebarContextMenuTarget,
+  SidebarFocusedFolder,
   SidebarRenameTarget,
+  SubdirectoryEntry,
   TransferMode,
   VolumeInfo,
 } from "./types/file";
@@ -69,9 +71,11 @@ import {
   resolveFallbackParentDir,
 } from "./utils/directory";
 import {
+  getBaseName,
   getParentDir,
   isSameOrDescendantPath,
   normalizePath,
+  replacePathPrefix,
 } from "./utils/path";
 import { isTypeAheadResetKey } from "./utils/typeAhead";
 import "./App.css";
@@ -91,6 +95,56 @@ function isTextInputElement(target: EventTarget | null): boolean {
     tag === "SELECT" ||
     target.isContentEditable
   );
+}
+
+/** フォーカス中のツリーフォルダが現在展開・表示中か判定する */
+function isSidebarFolderVisibleInTree(
+  target: SidebarFocusedFolder,
+  expandedPaths: ReadonlySet<string>,
+  childrenMap: Record<string, SubdirectoryEntry[]>,
+): boolean {
+  const normalizedRoot = normalizePath(target.rootPath);
+  const normalizedTarget = normalizePath(target.path);
+  if (
+    normalizedRoot.length === 0 ||
+    normalizedTarget.length === 0 ||
+    normalizedTarget === normalizedRoot ||
+    !isSameOrDescendantPath(normalizedRoot, normalizedTarget)
+  ) {
+    return false;
+  }
+
+  const parentDir = getParentDir(normalizedTarget);
+  if (
+    parentDir.length === 0 ||
+    parentDir === normalizedTarget ||
+    !expandedPaths.has(parentDir)
+  ) {
+    return false;
+  }
+
+  const siblings = childrenMap[parentDir];
+  if (
+    siblings !== undefined &&
+    !siblings.some((child) => normalizePath(child.path) === normalizedTarget)
+  ) {
+    return false;
+  }
+
+  let cursor = parentDir;
+  while (cursor !== normalizedRoot) {
+    const nextParent = getParentDir(cursor);
+    if (
+      nextParent.length === 0 ||
+      nextParent === cursor ||
+      !expandedPaths.has(nextParent)
+    ) {
+      return false;
+    }
+    cursor = nextParent;
+  }
+
+  return true;
 }
 
 /** エクスプローラーのルートコンポーネント */
@@ -113,6 +167,8 @@ function App() {
   const [alertDialog, setAlertDialog] = useState<AlertDialogState | null>(null);
   const [sidebarRenameTarget, setSidebarRenameTarget] =
     useState<SidebarRenameTarget | null>(null);
+  const [focusedSidebarFolder, setFocusedSidebarFolder] =
+    useState<SidebarFocusedFolder | null>(null);
   const [isMarqueeSelecting, setIsMarqueeSelecting] = useState(false);
   const [isExternalDragging, setIsExternalDragging] = useState(false);
   const [externalCopyProgress, setExternalCopyProgress] =
@@ -344,6 +400,25 @@ function App() {
     isCustomQuickAccessPath,
   } = useQuickAccess({ volumes, volumesLoaded });
 
+  const clearSidebarFolderFocus = useCallback(() => {
+    setFocusedSidebarFolder(null);
+  }, []);
+
+  useEffect(() => {
+    if (focusedSidebarFolder === null) {
+      return;
+    }
+    if (
+      !isSidebarFolderVisibleInTree(
+        focusedSidebarFolder,
+        expandedPaths,
+        childrenMap,
+      )
+    ) {
+      setFocusedSidebarFolder(null);
+    }
+  }, [focusedSidebarFolder, expandedPaths, childrenMap]);
+
   const handlePathRenamed = useCallback(
     (oldPath: string, newPath: string) => {
       leftPaneRef.current.syncRenamedPath(oldPath, newPath);
@@ -352,6 +427,20 @@ function App() {
       }
       applyRenamedPath(oldPath, newPath);
       syncQuickAccessRenamedPath(oldPath, newPath);
+      setFocusedSidebarFolder((prev) => {
+        if (prev === null || !isSameOrDescendantPath(oldPath, prev.path)) {
+          return prev;
+        }
+        const nextPath = replacePathPrefix(prev.path, oldPath, newPath);
+        if (nextPath === prev.path) {
+          return prev;
+        }
+        return {
+          ...prev,
+          path: nextPath,
+          name: getBaseName(nextPath) || prev.name,
+        };
+      });
     },
     [applyRenamedPath, syncQuickAccessRenamedPath],
   );
@@ -364,6 +453,11 @@ function App() {
       }
       applyRemovedPath(trashedPath);
       syncQuickAccessTrashedPath(trashedPath);
+      setFocusedSidebarFolder((prev) =>
+        prev !== null && isSameOrDescendantPath(trashedPath, prev.path)
+          ? null
+          : prev,
+      );
     },
     [applyRemovedPath, syncQuickAccessTrashedPath],
   );
@@ -447,6 +541,8 @@ function App() {
     hasPasteableClipboard,
     conflictPrompt,
     isUndoing,
+    copyItems,
+    cutItems,
     copySelected,
     cutSelected,
     clearClipboard,
@@ -530,6 +626,14 @@ function App() {
   const handleSidebarNavigate = useCallback(
     async (targetPane: PaneController, path: string) => {
       const result = await targetPane.navigateTo(path, { mode: "push" });
+      if (result.status === "failed") {
+        const normalizedTarget = normalizePath(path);
+        setFocusedSidebarFolder((prev) =>
+          prev !== null && normalizePath(prev.path) === normalizedTarget
+            ? null
+            : prev,
+        );
+      }
       if (
         result.status === "failed" &&
         isMissingDirectoryError(result.error) &&
@@ -835,6 +939,7 @@ function App() {
   useEffect(() => {
     if (isAnyRenaming) {
       setIsResizing(false);
+      setFocusedSidebarFolder(null);
     }
   }, [isAnyRenaming]);
 
@@ -1175,6 +1280,11 @@ function App() {
           }
 
           applyRemovedPath(removedPath);
+          setFocusedSidebarFolder((prev) =>
+            prev !== null && isSameOrDescendantPath(removedPath, prev.path)
+              ? null
+              : prev,
+          );
           if (!(await isVolumeMountUnavailable(removedPath))) {
             syncQuickAccessTrashedPath(removedPath);
           }
@@ -1333,6 +1443,18 @@ function App() {
         return prev;
       });
 
+      setFocusedSidebarFolder((prev) => {
+        if (
+          prev !== null &&
+          volumePaths.some((volumePath) =>
+            isSameOrDescendantPath(volumePath, prev.path),
+          )
+        ) {
+          return null;
+        }
+        return prev;
+      });
+
       setContextMenu((prev) => {
         if (prev === null) {
           return null;
@@ -1440,6 +1562,9 @@ function App() {
     setOpenTabListPaneId(null);
     setIsPreviewOpen(false);
     setSidebarRenameTarget(null);
+    setFocusedSidebarFolder(null);
+    leftPane.cancelRename();
+    rightPane.cancelRename();
     springLoadedTabSwitchRef.current = { left: null, right: null };
     cancelDragRef.current();
     clearExternalDragRef.current();
@@ -1449,9 +1574,19 @@ function App() {
     hideTooltipRef.current();
 
     if (isDualPane) {
+      if (activePaneId === "right") {
+        const rightSnapshot = rightPane.getPaneSnapshot();
+        if (rightSnapshot.tabs.length > 0) {
+          leftPane.adoptPaneSnapshot(rightSnapshot);
+        }
+        setError(null);
+      }
       rightPane.reset();
+      isDualPaneRef.current = false;
+      activePaneIdRef.current = "left";
       setIsDualPane(false);
       setActivePaneId("left");
+      setIsResizing(false);
       setResizingColumnPaneId((prev) => (prev === "right" ? null : prev));
       return;
     }
@@ -1462,7 +1597,7 @@ function App() {
     }
     rightPane.initialize(initialPath);
     setIsDualPane(true);
-  }, [isDualPane, leftPane.currentPath, homePath, rightPane]);
+  }, [isDualPane, activePaneId, leftPane, homePath, rightPane]);
 
   const handleOpenWithDefaultApp = useCallback(async (entry: FileEntry) => {
     setError(null);
@@ -1559,6 +1694,15 @@ function App() {
       }
       void syncOsClipboard();
       setOpenTabListPaneId(null);
+      if (target.kind === "treeFolder") {
+        setFocusedSidebarFolder({
+          rootPath: target.rootPath,
+          path: target.path,
+          name: target.name,
+        });
+      } else {
+        setFocusedSidebarFolder(null);
+      }
       setContextMenu({
         scope: "sidebar",
         x: event.clientX,
@@ -1594,6 +1738,7 @@ function App() {
           expandAndLoadPath(target.path),
           refreshAfterFileOperation(activePaneId, undefined, [target.path]),
         ]);
+        setFocusedSidebarFolder(null);
         setSidebarRenameTarget({
           rootPath: target.rootPath,
           path: createdPath,
@@ -1618,6 +1763,7 @@ function App() {
         return;
       }
       setError(null);
+      setFocusedSidebarFolder(null);
       setSidebarRenameTarget({
         rootPath: target.rootPath,
         path: target.path,
@@ -1972,6 +2118,7 @@ function App() {
       const canCreateFolder =
         sidebarTarget.kind === "treeFolder" ||
         (sidebarTarget.kind === "treeRoot" && sidebarTarget.path !== "/");
+      const canCopyOrCut = sidebarTarget.kind === "treeFolder";
       const canRenameOrTrash = sidebarTarget.kind === "treeFolder";
 
       let quickAccessAction: ContextMenuItem | null = null;
@@ -2090,10 +2237,46 @@ function App() {
               },
             ]
           : []),
+        ...(canCopyOrCut
+          ? [
+              { type: "separator" as const, id: "sep-sidebar-clipboard" },
+              {
+                type: "action" as const,
+                id: "sidebar-cut",
+                label: "切り取り",
+                shortcut: "⌘X",
+                onSelect: () => {
+                  cutItems([
+                    {
+                      path: sidebarTarget.path,
+                      name: sidebarTarget.name,
+                      isDir: true,
+                    },
+                  ]);
+                },
+              },
+              {
+                type: "action" as const,
+                id: "sidebar-copy",
+                label: "コピー",
+                shortcut: "⌘C",
+                onSelect: () => {
+                  copyItems([
+                    {
+                      path: sidebarTarget.path,
+                      name: sidebarTarget.name,
+                      isDir: true,
+                    },
+                  ]);
+                },
+              },
+            ]
+          : []),
         {
           type: "action",
           id: "sidebar-paste",
           label: "貼り付け",
+          shortcut: canCopyOrCut ? "⌘V" : undefined,
           disabled: !hasClipboard,
           onSelect: () => {
             void pasteToDirectory(sidebarTarget.path, activePaneId);
@@ -2547,6 +2730,8 @@ function App() {
     leftPane,
     rightPane,
     hasPasteableClipboard,
+    copyItems,
+    cutItems,
     cutSelected,
     copySelected,
     pasteToDirectory,
@@ -2662,6 +2847,7 @@ function App() {
       ) {
         event.preventDefault();
         setContextMenu(null);
+        setFocusedSidebarFolder(null);
         activePane.focusAddressBar();
         return;
       }
@@ -2692,6 +2878,7 @@ function App() {
         event.key === "Tab"
       ) {
         event.preventDefault();
+        setFocusedSidebarFolder(null);
         activePane.selectAdjacentTab(event.shiftKey ? "prev" : "next");
         return;
       }
@@ -2699,11 +2886,13 @@ function App() {
       if (event.metaKey && event.altKey && !event.ctrlKey && !event.shiftKey) {
         if (event.code === "Digit1" || event.key === "1") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           activatePane("left");
           return;
         }
         if (event.code === "Digit2" || event.key === "2") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           if (isDualPane) {
             activatePane("right");
           }
@@ -2711,11 +2900,13 @@ function App() {
         }
         if (event.key === "ArrowRight") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           activePane.selectAdjacentTab("next");
           return;
         }
         if (event.key === "ArrowLeft") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           activePane.selectAdjacentTab("prev");
           return;
         }
@@ -2724,12 +2915,14 @@ function App() {
       if (event.metaKey && !event.ctrlKey && !event.altKey) {
         if (!event.shiftKey && lowerKey === "t") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           activePane.handleAddTab();
           return;
         }
 
         if (!event.shiftKey && lowerKey === "w") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           if (activePane.activeTabId.length > 0) {
             activePane.closeTab(activePane.activeTabId);
           }
@@ -2738,12 +2931,14 @@ function App() {
 
         if (!event.shiftKey && lowerKey === "a") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           activePane.selectAll();
           return;
         }
 
         if (event.shiftKey && lowerKey === "n") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           void createNewFolder(activePaneId);
           return;
         }
@@ -2762,24 +2957,58 @@ function App() {
 
         if (!event.shiftKey && event.key === "Backspace") {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           void trashSelected(activePaneId);
           return;
         }
 
         if (!event.shiftKey && lowerKey === "c") {
           event.preventDefault();
+          if (externalCopyProgress !== null) {
+            return;
+          }
+          if (focusedSidebarFolder !== null) {
+            copyItems([
+              {
+                path: focusedSidebarFolder.path,
+                name: focusedSidebarFolder.name,
+                isDir: true,
+              },
+            ]);
+            return;
+          }
           copySelected(activePaneId);
           return;
         }
 
         if (!event.shiftKey && lowerKey === "x") {
           event.preventDefault();
+          if (externalCopyProgress !== null) {
+            return;
+          }
+          if (focusedSidebarFolder !== null) {
+            cutItems([
+              {
+                path: focusedSidebarFolder.path,
+                name: focusedSidebarFolder.name,
+                isDir: true,
+              },
+            ]);
+            return;
+          }
           cutSelected(activePaneId);
           return;
         }
 
         if (!event.shiftKey && lowerKey === "v") {
           event.preventDefault();
+          if (externalCopyProgress !== null) {
+            return;
+          }
+          if (focusedSidebarFolder !== null) {
+            void pasteToDirectory(focusedSidebarFolder.path, activePaneId);
+            return;
+          }
           void paste(activePaneId);
           return;
         }
@@ -2808,6 +3037,7 @@ function App() {
         event.preventDefault();
         if (!event.repeat) {
           setContextMenu(null);
+          setFocusedSidebarFolder(null);
           setIsPreviewOpen(true);
         }
         return;
@@ -2819,12 +3049,14 @@ function App() {
         activePane.singleSelectedEntry !== null
       ) {
         event.preventDefault();
+        setFocusedSidebarFolder(null);
         activePane.startRename();
         return;
       }
 
       if (event.key === "Delete" && activePane.selectedEntries.length > 0) {
         event.preventDefault();
+        setFocusedSidebarFolder(null);
         void trashSelected(activePaneId);
         return;
       }
@@ -2835,8 +3067,12 @@ function App() {
           clearClipboard();
           return;
         }
-        if (activePane.selectedEntries.length > 0) {
+        if (
+          focusedSidebarFolder !== null ||
+          activePane.selectedEntries.length > 0
+        ) {
           event.preventDefault();
+          setFocusedSidebarFolder(null);
           activePane.clearSelection();
           return;
         }
@@ -2847,6 +3083,7 @@ function App() {
           return;
         }
         event.preventDefault();
+        setFocusedSidebarFolder(null);
         activePane.moveSelection("down", event.shiftKey);
         return;
       }
@@ -2856,6 +3093,7 @@ function App() {
           return;
         }
         event.preventDefault();
+        setFocusedSidebarFolder(null);
         activePane.moveSelection("up", event.shiftKey);
         return;
       }
@@ -2866,6 +3104,7 @@ function App() {
         activePane.singleSelectedEntry !== null
       ) {
         event.preventDefault();
+        setFocusedSidebarFolder(null);
         void activePane.handleOpenEntry(activePane.singleSelectedEntry);
         return;
       }
@@ -2876,6 +3115,7 @@ function App() {
         activePane.parentPath !== null
       ) {
         event.preventDefault();
+        setFocusedSidebarFolder(null);
         void activePane.navigateTo(activePane.parentPath, { mode: "push" });
         return;
       }
@@ -2886,6 +3126,7 @@ function App() {
         handleTypeAheadKeyDown(event)
       ) {
         event.preventDefault();
+        setFocusedSidebarFolder(null);
       }
     };
 
@@ -2912,11 +3153,15 @@ function App() {
     isDraggingOut,
     isUndoing,
     externalCopyProgress,
+    focusedSidebarFolder,
     toggleDualPane,
     activatePane,
+    copyItems,
+    cutItems,
     copySelected,
     cutSelected,
     clearClipboard,
+    pasteToDirectory,
     paste,
     createNewFolder,
     trashSelected,
@@ -2930,6 +3175,7 @@ function App() {
     <button
       type="button"
       className={`dual-pane-toggle${isDualPane ? " active" : ""}`}
+      data-prevent-pane-activate="true"
       onClick={(event) => {
         event.stopPropagation();
         toggleDualPane();
@@ -3042,7 +3288,24 @@ function App() {
     .join(" ");
 
   return (
-    <div className={appClassName}>
+    <div
+      className={appClassName}
+      onMouseDownCapture={(event) => {
+        const targetElement =
+          event.target instanceof Element
+            ? event.target
+            : event.target instanceof Node
+              ? event.target.parentElement
+              : null;
+        if (
+          targetElement !== null &&
+          targetElement.closest(".sidebar, .context-menu") !== null
+        ) {
+          return;
+        }
+        clearSidebarFolderFocus();
+      }}
+    >
       <div className="explorer-body">
         <Sidebar
           quickAccess={quickAccessItems}
@@ -3056,12 +3319,16 @@ function App() {
           contextTarget={
             contextMenu?.scope === "sidebar" ? contextMenu.target : null
           }
+          focusedFolder={focusedSidebarFolder}
           renamingTarget={sidebarRenameTarget}
+          cutPaths={cutPaths}
           activeDropTargetKey={activeDropTargetKey}
           externalDropIndicator={externalDropIndicators.sidebar}
           onNavigate={(path) => {
             void handleSidebarNavigate(activePane, path);
           }}
+          onFocusFolder={setFocusedSidebarFolder}
+          onClearFolderFocus={clearSidebarFolderFocus}
           onEjectVolume={(volume) => {
             void handleEjectVolume(volume);
           }}

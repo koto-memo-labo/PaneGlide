@@ -876,6 +876,26 @@ body,
   font-weight: 500;
 }
 
+.tree-row:focus {
+  outline: none;
+}
+
+.tree-row.focused {
+  box-shadow:
+    inset 3px 0 0 #2563eb,
+    inset 0 0 0 1px rgba(37, 99, 235, 0.55);
+}
+
+.tree-row.cut {
+  opacity: 0.42;
+  filter: grayscale(0.4);
+}
+
+.tree-row.cut.renaming {
+  opacity: 1;
+  filter: none;
+}
+
 .sidebar-item.context-target,
 .sidebar-volume-row.context-target,
 .tree-row.context-target {
@@ -2441,6 +2461,12 @@ body,
   .tree-row.active {
     background-color: #094771;
     color: #ffffff;
+  }
+
+  .tree-row.focused {
+    box-shadow:
+      inset 3px 0 0 #60a5fa,
+      inset 0 0 0 1px rgba(96, 165, 250, 0.6);
   }
 
   .sidebar-item.context-target,

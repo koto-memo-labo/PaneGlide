@@ -93,7 +93,11 @@ export function useSelection(visibleEntries: FileEntry[]) {
 
   const restoreSelectionSnapshot = useCallback(
     (snapshot: SelectionSnapshot) => {
-      setSelectedPaths([...snapshot.selectedPaths]);
+      const nextSelectedPaths = [...snapshot.selectedPaths];
+      selectedPathsRef.current = nextSelectedPaths;
+      anchorPathRef.current = snapshot.anchorPath;
+      focusedPathRef.current = snapshot.focusedPath;
+      setSelectedPaths(nextSelectedPaths);
       setAnchorPath(snapshot.anchorPath);
       setFocusedPath(snapshot.focusedPath);
     },
