@@ -19,6 +19,7 @@ import {
   isMissingDirectoryError,
   resolveFallbackParentListing,
 } from "../utils/directory";
+import { isAppBundle } from "../utils/fileIcon";
 import { isSameOrDescendantPath } from "../utils/path";
 
 interface UsePaneOptions {
@@ -561,7 +562,7 @@ export function usePane({
 
   const handleOpenEntry = useCallback(
     async (entry: FileEntry) => {
-      if (entry.is_dir) {
+      if (entry.is_dir && !isAppBundle(entry.name, entry.is_dir)) {
         await navigateTo(entry.path, { mode: "push" });
         return;
       }

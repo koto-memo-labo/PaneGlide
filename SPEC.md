@@ -85,7 +85,7 @@ Finder の操作性（`Enter` でのリネーム、切り取り移動のしづ�
 - メイン一覧でのタイプアヘッド選択（文字入力ジャンプ）は、テキスト入力要素フォーカス中・インラインリネーム中（ファイル一覧／左サイドバー双方）・`ConflictDialog` / `AlertDialog` / `QuickPreviewModal` / `ContextMenu` / タブ一覧ドロップダウン表示中・アプリ内 D&D／外部ドロップ（ホバーおよびコピー進行中）／外部ドラッグアウト／矩形選択／列幅・ペイン幅リサイズ／アンドゥ実行中・`visibleEntries` が空のときは無効化する。また `Space` キー（クイックプレビュー優先）および IME 変換中イベント（`isComposing` / `key === "Process"` / `keyCode === 229`）は無視し、フォルダ移動・タブ切替・アクティブペイン切替・2画面切替・ソート変更・隠しファイル表示トグル・`Esc` / 矢印キー / `Enter` / `Backspace` / `Delete` / `F2` / `Tab` / `Space` 押下・クリック操作・モーダル／メニュー開閉・リネーム開始・ウィンドウフォーカス喪失・修飾キー（`Cmd` / `Ctrl` / `Option`）押下時は入力バッファを即座にリセットする。
 
 ### ナビゲーション・選択
-- `Enter`: フォルダを開く / ファイルを OS 既定アプリで開く（単一選択時）
+- `Enter`: フォルダを開く / ファイルおよび macOS アプリケーションバンドル（`.app`、大文字・小文字非区別かつ `".app"` 単独除外）を OS 既定アプリ／アプリとして起動する（単一選択時）
 - `Backspace`: 一つ上の階層へ移動
 - `Cmd + L`: アクティブペインのアドレスバーにフォーカス（全選択）
 - `↑` / `↓`: 選択行を上下に移動
@@ -127,7 +127,7 @@ Finder の操作性（`Enter` でのリネーム、切り取り移動のしづ�
   - `Shift + クリック`: 範囲選択（`Cmd + Shift + クリック` で範囲追加選択）
   - 余白クリック: 選択解除
   - 文字クリックリネーム: すでに単一選択済みとなっている項目のファイル名テキスト（`.entry-name`）を左クリックすると約 350ms 待機後にインラインリネームを開始（アイコン／余白クリック・未選択／複数選択・修飾キー・ダブルクリック・ドラッグ・非アクティブペイン活性化直後・ウィンドウフォーカス復帰から 350ms 以内等は除外）
-  - ダブルクリック: フォルダを開く / ファイルを OS 既定アプリで開く
+  - ダブルクリック: フォルダを開く / ファイルおよび macOS アプリケーションバンドル（`.app`、大文字・小文字非区別かつ `".app"` 単独除外）を OS 既定アプリ／アプリとして起動する
   - 列ヘッダークリック: ソート列および昇順／降順の切替
   - 列ヘッダー右端のドラッグ / ダブルクリック / `Option + ダブルクリック`: 列幅をピクセル単位でリサイズ（左右ペイン独立で永続化）／ダブルクリックで内容に合わせる（オートフィット）／`Option + ダブルクリック` で初期幅にリセット
   - アプリ内ドラッグ＆ドロップ: 未選択行の「アイコン＋ファイル名テキスト」領域（`.entry-name-hit`）、および選択済み行の全域（`Cmd` / `Shift` / `Ctrl` 非押下時の名前列余白・更新日時・種類・サイズ・フィラー列を含む `tr.file-row` 全体）からの左ドラッグで移動、`Option` キー押下でコピー、`Esc` キーでキャンセル（同一ペイン内フォルダ行・別タブ切替後のペイン一覧余白／フォルダ行・2画面表示時の他方ペイン余白／フォルダ行・左サイドバーへドロップ可能。タブは切り替え専用［非アクティブタブ上 450ms ホバーで自動切替、タブ上はドロップ不可］とし、タブや無効／ホバー除外エリア上では禁止カーソル `not-allowed` とゴースト禁止マーク「不可」を表示。2画面表示時に非アクティブ側ペインの領域／フォルダ行へ有効ドロップが成立した場合はドロップ先ペインをアクティブ化し、左サイドバーへのドロップ時・タブ自動切替を含むホバー中・無効ドロップ・キャンセル時はアクティブペインを維持）
@@ -135,7 +135,7 @@ Finder の操作性（`Enter` でのリネーム、切り取り移動のしづ�
   - 外部アプリからのドラッグ＆ドロップ: Finder 等の外部アプリからファイル一覧のフォルダ行・余白／ファイル行（現在フォルダ）・左サイドバー（クイックアクセス／フォルダ階層ツリー）へドラッグ＆ドロップすると常に「コピー」として受け入れる（ドラッグ中に非アクティブタブ上へ 450ms ホバーすると対象タブへ自動切替し、タブ自体はドロップ不可で `ExternalDropIndicator` 非表示のまま切り替わり先のペイン余白・フォルダ行へ続けてドロップ可能。有効ドロップ成立時に PaneGlide アプリおよびウィンドウを最前面化し、2画面表示時に非アクティブ側ペインの一覧余白・ファイル行・フォルダ行へ有効ドロップが成立した場合はドロップ先ペインもアクティブ化する。左サイドバーへのドロップ時・ホバー中・無効ドロップ時はアクティブペインを維持し、ホバー中・無効ドロップ・キャンセル時は前面化しない）
   - 矩形範囲選択（ラバーバンド選択）: 未選択行の余白（名前テキスト右側の空き領域・更新日時・種類・サイズ・フィラー列）、`Cmd` / `Shift` 押下時の選択済み行余白、およびリスト下部の空白領域からの左ドラッグ（6px 以上移動）で開始。通常ドラッグ＝交差行へ置換、`Cmd` ドラッグ＝開始時選択状態と反転、`Shift` ドラッグ（`Cmd` なし）＝開始時選択状態へ追加。リスト上下端でのオートスクロールに対応し、`Esc` でキャンセルして開始前の選択状態へ復元
 - **タブ・ペイン**:
-  - フォルダ行の中クリック / `Option + ダブルクリック`: フォルダを新しいタブで開く
+  - フォルダ行の中クリック / `Option + ダブルクリック`: フォルダを新しいタブで開く（`.app` バンドルのパッケージ内容へ入る導線としても利用可能）
   - タブの中クリック: タブを閉じる（最後の 1 タブは保護）
   - タブバーの横スクロール: トラックパッドの横スワイプ、縦ホイールの横スクロール変換、オーバーフロー時の `‹` / `›` スクロール補助ボタン
   - タブ一覧ドロップダウン（件数表示付き `▾` ボタン）: 全タブの一覧表示、クリックで切替、各行の `×` ボタンで閉じる（最後の 1 タブは保護）
@@ -151,7 +151,7 @@ Finder の操作性（`Enter` でのリネーム、切り取り移動のしづ�
   - フィラー列右クリック時: すべての列を内容に合わせる / すべての列を初期幅に戻す
 - **行の右クリックメニュー**:
   - 名前／更新日時／種類／サイズ列上の右クリックで表示する。
-  - 開く (`Enter`) / クイックプレビュー (`Space`) / 新しいタブで開く（フォルダのみ） / Finder で開く（単一選択のフォルダのみ） / Finder で表示（単一選択のファイルのみ） / ターミナルで開く（単一選択かつフォルダのみ）
+  - 開く (`Enter`)（通常フォルダは中へ遷移、ファイルおよび `.app` バンドルは OS 既定アプリ／アプリとして起動） / クイックプレビュー (`Space`) / 新しいタブで開く（フォルダのみ、`.app` バンドルのパッケージ内容へ入る導線としても利用可能） / Finder で開く（単一選択のフォルダのみ） / Finder で表示（単一選択のファイルのみ） / ターミナルで開く（単一選択かつフォルダのみ）
   - クイックアクセスに追加 / クイックアクセスから解除（単一選択のフォルダかつデフォルト 5 項目以外のときのみ表示）
   - 切り取り (`⌘X`) / コピー (`⌘C`) / 貼り付け (`⌘V`)
   - 名前の変更 (`F2`) / ゴミ箱へ移動 (`⌘⌫`)
@@ -753,7 +753,7 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
   - `list_subdirectories`: フォルダツリー用の非隠しサブフォルダ一覧取得（各子の `has_subdirectories` 軽量早期打ち切り判定・1,000 件走査上限・`spawn_blocking` 非同期実行）
   - `get_drag_drop_y_offset`: macOS AppKit の `NSWindow::contentView().frame()` と `NSWindow::contentLayoutRect()` から外部ファイルドロップ時の `FullSizeContentView` 由来 Y オフセット（論理 pt）を算出（メインスレッド実行）
   - `focus_window`: macOS メインスレッド上で `NSApplication` アクティブ化と `NSWindow::makeKeyAndOrderFront` を実行してアプリ・ウィンドウを最前面化（非 macOS は `window.set_focus()` フォールバック）
-  - `open_file`: `open` コマンドによる OS 標準アプリ起動
+  - `open_file`: `validate_open_target` による対象パス検証後、`open` コマンドによる OS 標準アプリ起動（ファイル・`.app` バンドル・フォルダ対応）
   - `open_in_terminal`: `PathBuf` によるディレクトリ検証後、`open -a Terminal` で macOS 標準ターミナルを起動
   - `open_in_finder`: `PathBuf` による対象検証後、`open -a Finder`（フォルダを開く）または `open -R`（対象を Finder で選択表示）を実行
   - `play_system_beep`: macOS `objc2_app_kit::NSBeep()` によるシステム警告音再生（非 macOS では無操作 `Ok(())`）
@@ -801,7 +801,7 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
   - `CellTooltip.tsx`: 見切れセル用カスタムツールチップ表示（画面端クランプ・自動反転対応）
   - `Toast.tsx`: 画面下部中央・ステータスバー直上の軽量トースト通知表示（`info` / `warning`、`pointer-events: none`、`role="status"` / `aria-live="polite"`）
 - **カスタムフック（`src/hooks/`）**:
-  - `usePane.ts`: 1ペイン分のタブ・ディレクトリ遷移・表示エントリ（`showHidden` に基づく `visibleEntries` フィルタリングと ON → OFF 切替時の選択整合）・選択・リネーム管理、ペイン状態のスナップショット取得／適用（`getPaneSnapshot` / `adoptPaneSnapshot`、非同期読み込み世代管理・スキップ制御・読み込み途中フォールバック対応）、ナビゲーション／タブ切替直前コンテキスト通知（`BeforeNavigateContext`）、リネーム／移動時のパス追従（`syncRenamedPath`）およびゴミ箱移動時の自動退避（`evacuateTrashedPath`）
+  - `usePane.ts`: 1ペイン分のタブ・ディレクトリ遷移・項目起動（`handleOpenEntry` での `isAppBundle` 判定による `.app` バンドルのアプリ起動含む）・表示エントリ（`showHidden` に基づく `visibleEntries` フィルタリングと ON → OFF 切替時の選択整合）・選択・リネーム管理、ペイン状態のスナップショット取得／適用（`getPaneSnapshot` / `adoptPaneSnapshot`、非同期読み込み世代管理・スキップ制御・読み込み途中フォールバック対応）、ナビゲーション／タブ切替直前コンテキスト通知（`BeforeNavigateContext`）、リネーム／移動時のパス追従（`syncRenamedPath`）およびゴミ箱移動時の自動退避（`evacuateTrashedPath`）
   - `useTabs.ts`: タブ配列、アクティブタブ、タブ別履歴（戻る・進む）、スナップショット取得および新規 ID 再採番による一括差し替え（`getTabsSnapshot` / `replaceTabsState`）、他タブ／右側タブ閉じ、リネーム／移動時の全タブ・履歴パス追従およびゴミ箱移動時のタブ退避管理
   - `useFileOperations.ts`: アプリ内クリップボードおよび OS クリップボード連携（`changeCount` ベースのイベント駆動同期 `syncOsClipboard`・`externalClipboard`・`hasPasteableClipboard`・`Esc` 非破壊解除・`syncRemovedPathsInClipboard`、ファイル一覧／左サイドバー共通の `copyItems` / `cutItems`）、共通転送ロジック（`transferEntries` / `pasteToDirectory`、`RefreshAfterOperationOptions` によるコピー時リフレッシュ最適化対応）、コピー／切り取り／貼り付け、同名衝突解決フロー、リネーム、新規フォルダ／新規テキストファイル作成、`move_to_trash_batch` による一括ゴミ箱移動（通常削除は効果音あり、コピー／新規作成アンドゥ時は `silent: true` 指定）、パスコピー、サイドバーからのフォルダ操作および削除時退避先解決・クリップボード同期・800ms 自操作抑止ウィンドウ連動、ならびに直前 1 操作アンドゥ履歴管理と `undoLastAction`（`isUndoing` 状態含む）
   - `useToast.ts`: トースト通知の状態管理（`toast` / `showToast` / `clearToast`、既定 `3000ms` 自動消去・差し替えタイマー・アンマウント時クリーンアップ）
@@ -866,3 +866,4 @@ Tauri Commands を通じて安全なファイルシステム参照・操作・�
 - **Phase 19（ドラッグ中の非アクティブタブ自動切替／スプリングロードタブ） — 完了**: `types/dnd.ts` / `types/pane.ts` への `SpringLoadedTabTarget`・`SpringLoadDragSource`・`BeforeNavigateContext` 追加、`utils/dnd.ts` の `findSpringLoadedTabAtPoint` による `data-tab-switch-*`／`data-tab-switch-ignore` 専用走査（`data-drop-target-*` と完全分離しタブ上のドロップ無効・禁止カーソル＋「不可」ゴースト／`ExternalDropIndicator` 非表示を維持）、`hooks/useSpringLoadedTab.ts` によるアプリ内 D&D／外部 D&D 共通の 450ms 自動切替タイマー・待機ハイライト状態・ソース別キャンセル分離・最終座標再検証・`blur`／`disabled` 解除実装、`useInternalDragDrop.ts` のパス比較ベース `isValidDropTarget` 統合（同一ペイン別タブ切替後の `paneArea` ドロップ対応）・`useExternalFileDrop.ts` の Y オフセット補正後座標通知（`over` 早期リターン前）、`usePane.ts` / `App.tsx` での `springLoadedTabSwitchRef` 即時消費リセットによる自動タブ切替中の D&D 状態維持および 2画面非アクティブペイン切替時のアクティブペイン維持、ならびに `TabBar.tsx` / `FilePane.tsx` / `App.css` でのライト／ダーク両テーマ対応待機ハイライトと非アクティブペイン減光解除実装
 - **Phase 20（2画面表示終了時のアクティブペイン優先移行） — 完了**: `types/pane.ts` への `PaneSnapshot` 追加、`useTabs.ts` への `getTabsSnapshot` / `replaceTabsState`（新規ユニークタブ ID 再採番による将来の ID 衝突防止・履歴ディープコピー）追加、`useSelection.ts` の `restoreSelectionSnapshot` Ref 即時同期補強、`usePane.ts` への `getPaneSnapshot` / `adoptPaneSnapshot` 追加（全タブ・アクティブタブ・履歴・ディレクトリ一覧・アドレスバー表示パス・ソート設定・選択状態の引き継ぎ、一時 UI 状態クリア、`requestSeqRef` による進行中非同期レスポンス上書き防止、`skipActiveTabLoadIdRef` による読み込み済みデータの再ロード抑止および `loading === true` 時の安全な再読み込みフォールバック）、`FilePane.tsx` / `App.tsx` での `data-prevent-pane-activate="true"` による「2画面」ボタン押下時の先行アクティブ化抑止（ボタンと `Cmd + \` / `Cmd + ¥` の挙動完全統一）、ならびに `App.tsx` の 2画面 OFF 時引き継ぎ・クリーンアップ・ファイル監視／サイドバー同期・左ペイン列幅維持対応
 - **Phase 21（左サイドバーフォルダ階層ツリーのコピー・切り取り・フォーカス連動ショートカット） — 完了**: `types/file.ts` への `SidebarFocusedFolder` 追加、`useFileOperations.ts` への共通ヘルパー `copyItems` / `cutItems` 切り出し（OS クリップボード書き出し／クリアおよび `changeCount` 同期共通化）、`Sidebar.tsx` / `App.css` での `treeFolder` 限定の切り取り中半透明表示（`.tree-row.cut`・リネーム中解除・両テーマ対応）およびフォーカスリング表示（`.tree-row.focused`・左端アクセントバー＋内側枠・`tabIndex={-1}`・ドラッグ開始非実装）、ならびに `App.tsx` での `treeFolder` 右クリックメニューへの「切り取り (`⌘X`)」「コピー (`⌘C`)」追加（既存の「貼り付け (`⌘V`)」とグループ化、`treeRoot` / `quickAccess` / `volume` は対象外維持）、フォーカス連動 `Cmd + C` / `Cmd + X` / `Cmd + V`（`pasteToDirectory` 経由の衝突ダイアログ・`trash` 退避・監視抑止・アンドゥ履歴連動）およびフォーカス非依存 `Cmd + Z`、メインペイン／対象外クリック・メインペイン操作・折りたたみ不可視化・削除／アンマウント時のフォーカス自動解除とリネーム時パス追従対応
+- **Phase 22（macOS アプリケーションバンドル `.app` の起動挙動改善） — 完了**: `usePane.ts` の `handleOpenEntry` へ既存 `isAppBundle(entry.name, entry.is_dir)`（大文字・小文字非区別および `".app"` 単独除外）を適用し、ファイル一覧上の `.app` バンドルに対するダブルクリック（修飾キーなし）・`Enter` キー（単一選択時）・行の右クリックメニュー「開く (`Enter`)」でフォルダ遷移せず `open_file`（macOS `open` コマンド）によりアプリ起動するよう統一（失敗時はエラーバナー表示、クイックプレビュー「既定アプリで開く」も動作維持）。中クリック・`Option + ダブルクリック`・右クリック「新しいタブで開く」・アドレスバー直接入力・左サイドバーツリークリックによるパッケージ内容閲覧導線を維持しつつ、`commands.rs` の `open_file` 検証を `validate_open_target` へ抽出してユニットテストを追加

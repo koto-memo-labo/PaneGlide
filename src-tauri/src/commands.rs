@@ -430,14 +430,21 @@ pub async fn focus_window(window: tauri::WebviewWindow) -> Result<(), String> {
     }
 }
 
-/// OS標準アプリでファイルまたはフォルダを開く
-#[tauri::command]
-pub fn open_file(path: String) -> Result<(), String> {
-    let target = expand_path(&path)?;
+/// OS標準アプリで開く対象パスを検証し、正規化済み PathBuf を返す
+fn validate_open_target(raw_path: &str) -> Result<PathBuf, String> {
+    let target = expand_path(raw_path)?;
 
     if !target.exists() {
         return Err(format!("対象が見つかりません: {}", target.display()));
     }
+
+    Ok(target)
+}
+
+/// OS標準アプリでファイル・アプリケーションバンドル・フォルダを開く
+#[tauri::command]
+pub fn open_file(path: String) -> Result<(), String> {
+    let target = validate_open_target(&path)?;
 
     let status = Command::new("open")
         .arg(&target)
@@ -810,6 +817,66 @@ mod tests {
         let dir_str = base.to_string_lossy().into_owned();
         assert_eq!(validate_finder_target(&dir_str, false)?, base);
         assert_eq!(validate_finder_target(&dir_str, true)?, base);
+
+        Ok(())
+    }
+
+    #[test]
+    fn validate_open_target_accepts_files_dirs_and_app_bundles() -> Result<(), String> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir()
+            .join("paneglide_phase22_test")
+            .join(format!("open_target_{}_{}", std::process::id(), nanos));
+        fs::create_dir_all(&base)
+            .map_err(|err| format!("テスト用ディレクトリの作成に失敗しました: {err}"))?;
+
+        let sample_file = base.join("readme.txt");
+        File::create(&sample_file).map_err(|err| err.to_string())?;
+
+        let normal_dir = base.join("normal_folder");
+        fs::create_dir_all(&normal_dir).map_err(|err| err.to_string())?;
+
+        let app_bundle = base.join("Sample.app");
+        fs::create_dir_all(&app_bundle).map_err(|err| err.to_string())?;
+
+        let upper_app_bundle = base.join("Upper.APP");
+        fs::create_dir_all(&upper_app_bundle).map_err(|err| err.to_string())?;
+
+        let dot_app_only = base.join(".app");
+        fs::create_dir_all(&dot_app_only).map_err(|err| err.to_string())?;
+
+        // 空文字・空白のみはエラー
+        assert!(validate_open_target("").is_err());
+        assert!(validate_open_target("   ").is_err());
+
+        // 存在しないパスはエラー
+        let missing = base.join("Missing.app");
+        assert!(validate_open_target(&missing.to_string_lossy()).is_err());
+
+        // 実在ファイル・通常ディレクトリ・.app / .APP バンドル・.app 単体ディレクトリは許可
+        assert_eq!(
+            validate_open_target(&sample_file.to_string_lossy())?,
+            sample_file
+        );
+        assert_eq!(
+            validate_open_target(&normal_dir.to_string_lossy())?,
+            normal_dir
+        );
+        assert_eq!(
+            validate_open_target(&app_bundle.to_string_lossy())?,
+            app_bundle
+        );
+        assert_eq!(
+            validate_open_target(&upper_app_bundle.to_string_lossy())?,
+            upper_app_bundle
+        );
+        assert_eq!(
+            validate_open_target(&dot_app_only.to_string_lossy())?,
+            dot_app_only
+        );
 
         Ok(())
     }
