@@ -62,17 +62,22 @@ mod macos_impl {
     };
     #[allow(deprecated)]
     use objc2_app_kit::NSFilenamesPboardType;
+    #[cfg(test)]
+    use objc2_app_kit::{NSPasteboardTypeString, NSPasteboardURLReadingFileURLsOnlyKey};
     use objc2_app_kit::{
         NSApplication, NSDragOperation, NSDraggingContext, NSDraggingFormation, NSDraggingItem,
-        NSDraggingSession, NSDraggingSource, NSEvent, NSEventType, NSImage, NSPasteboardType,
-        NSPasteboardWriting, NSView, NSWindow, NSWorkspace,
+        NSDraggingSession, NSDraggingSource, NSEvent, NSEventType, NSImage, NSPasteboard,
+        NSPasteboardItem, NSPasteboardType, NSPasteboardTypeFileURL, NSPasteboardWriting, NSView,
+        NSWindow, NSWorkspace,
     };
+    #[cfg(test)]
+    use objc2_foundation::{NSDictionary, NSNumber};
     use objc2_foundation::{
         NSArray, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
         NSURL,
     };
     use std::cell::{Cell, RefCell};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use tauri::Emitter;
 
     const DRAG_ICON_SIZE: f64 = 48.0;
@@ -135,14 +140,25 @@ mod macos_impl {
         }
     }
 
-    /// NSDraggingContext に応じた許可操作マスクを返す（外部アプリは常にコピー、自アプリ内は禁止）
+    /// NSDraggingContext に応じた許可操作マスクを返す（外部アプリは Copy / Generic のみ許可、自アプリ内は禁止）
     pub(super) fn source_operation_mask_for_context(
         context: NSDraggingContext,
     ) -> NSDragOperation {
         if context == NSDraggingContext::OutsideApplication {
-            NSDragOperation::Copy
+            NSDragOperation::Copy | NSDragOperation::Generic
         } else {
             NSDragOperation::None
+        }
+    }
+
+    /// ドラッグ終了時に OS から通知された NSDragOperation をフロントエンド通知用文字列へ変換する
+    pub(super) fn drag_ended_operation_name(operation: NSDragOperation) -> &'static str {
+        if operation.contains(NSDragOperation::Copy)
+            || operation.contains(NSDragOperation::Generic)
+        {
+            "copy"
+        } else {
+            "none"
         }
     }
 
@@ -204,11 +220,7 @@ mod macos_impl {
                 self.ivars().restore_dragged_types();
                 let _ = ACTIVE_DRAG_SOURCE.with(|slot| slot.borrow_mut().take());
 
-                let op_str = if operation.contains(NSDragOperation::Copy) {
-                    "copy"
-                } else {
-                    "none"
-                };
+                let op_str = drag_ended_operation_name(operation);
                 let payload = ExternalDragEndedPayload {
                     operation: op_str.to_string(),
                 };
@@ -271,6 +283,64 @@ mod macos_impl {
         .ok_or_else(|| "ドラッグ開始用マウスイベントの生成に失敗しました".to_string())
     }
 
+    /// POSIX 絶対パスから `file:///...` 形式の絶対パス URL 文字列を生成する
+    fn build_file_url_string(path: &Path) -> Result<Retained<NSString>, String> {
+        let path_str = path
+            .to_str()
+            .ok_or_else(|| "UTF-8 として扱えないパスが指定されました".to_string())?;
+        let ns_path = NSString::from_str(path_str);
+        let url = NSURL::fileURLWithPath(&ns_path);
+        url.absoluteString().ok_or_else(|| {
+            format!(
+                "ドラッグ対象のファイル URL 生成に失敗しました: {}",
+                path.display()
+            )
+        })
+    }
+
+    /// `public.file-url` に `file:///...` 形式の URL 文字列を明示設定した NSPasteboardItem を生成する
+    fn build_file_url_pasteboard_item(path: &Path) -> Result<Retained<NSPasteboardItem>, String> {
+        let url_string = build_file_url_string(path)?;
+        let pb_item = NSPasteboardItem::new();
+        let file_url_type = unsafe { NSPasteboardTypeFileURL };
+        if !pb_item.setString_forType(&url_string, file_url_type) {
+            return Err(format!(
+                "ドラッグ用ペーストボード項目の設定に失敗しました: {}",
+                path.display()
+            ));
+        }
+        Ok(pb_item)
+    }
+
+    /// 既存アイテムを保持したまま `NSFilenamesPboardType`（POSIX パス配列）をペーストボードへ補完する
+    fn append_legacy_filenames_to_pasteboard(
+        pasteboard: &NSPasteboard,
+        validated_paths: &[PathBuf],
+    ) -> Result<(), String> {
+        let mut ns_paths: Vec<Retained<NSString>> = Vec::with_capacity(validated_paths.len());
+        for path_buf in validated_paths {
+            let path_str = path_buf
+                .to_str()
+                .ok_or_else(|| "UTF-8 として扱えないパスが指定されました".to_string())?;
+            ns_paths.push(NSString::from_str(path_str));
+        }
+
+        let paths_array = NSArray::from_retained_slice(&ns_paths);
+        #[allow(deprecated)]
+        let filenames_type = unsafe { NSFilenamesPboardType };
+        let legacy_types = NSArray::arrayWithObject(filenames_type);
+        let paths_plist: &AnyObject = &paths_array;
+
+        let written = unsafe {
+            pasteboard.addTypes_owner(&legacy_types, None);
+            pasteboard.setPropertyList_forType(paths_plist, filenames_type)
+        };
+        if !written {
+            return Err("NSFilenamesPboardType の補完書き込みに失敗しました".to_string());
+        }
+        Ok(())
+    }
+
     /// メインスレッド上で macOS ネイティブドラッグセッションを開始する
     pub fn begin_drag_on_main_thread(
         window: tauri::WebviewWindow,
@@ -328,9 +398,9 @@ mod macos_impl {
                     .to_str()
                     .ok_or_else(|| "UTF-8 として扱えないパスが指定されました".to_string())?;
                 let ns_path = NSString::from_str(path_str);
-                let url = NSURL::fileURLWithPath(&ns_path);
+                let pb_item = build_file_url_pasteboard_item(path_buf)?;
                 let writer: Retained<ProtocolObject<dyn NSPasteboardWriting>> =
-                    ProtocolObject::from_retained(url);
+                    ProtocolObject::from_retained(pb_item);
                 let item =
                     NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), &writer);
 
@@ -379,6 +449,10 @@ mod macos_impl {
                 return Ok(false);
             }
 
+            // 開始済みセッションや自己ドロップ抑止の整合性を壊さないよう、旧型補完はベストエフォートで行う
+            let dragging_pb = session.draggingPasteboard();
+            let _ = append_legacy_filenames_to_pasteboard(&dragging_pb, &validated_paths);
+
             Ok(true)
         })
     }
@@ -394,6 +468,120 @@ mod macos_impl {
             let ns_path = NSString::from_str(path);
             let url = NSURL::fileURLWithPath(&ns_path);
             url.path().map(|p| p.to_string())
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) struct DragPasteboardSnapshot {
+        pub item_file_urls: Vec<String>,
+        pub read_url_paths: Vec<String>,
+        pub legacy_filenames: Vec<String>,
+        pub has_file_url_type: bool,
+        pub has_legacy_filenames_type: bool,
+        pub has_plain_string_type: bool,
+    }
+
+    #[cfg(test)]
+    struct UniquePasteboardGuard {
+        pasteboard: Retained<NSPasteboard>,
+    }
+
+    #[cfg(test)]
+    impl Drop for UniquePasteboardGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _: () = msg_send![&*self.pasteboard, releaseGlobally];
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn build_and_inspect_drag_pasteboard(
+        paths: &[PathBuf],
+    ) -> Result<DragPasteboardSnapshot, String> {
+        autoreleasepool(|_| {
+            let guard = UniquePasteboardGuard {
+                pasteboard: NSPasteboard::pasteboardWithUniqueName(),
+            };
+            let pb = &guard.pasteboard;
+
+            let mut writers: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> =
+                Vec::with_capacity(paths.len());
+            for path in paths {
+                let pb_item = build_file_url_pasteboard_item(path)?;
+                writers.push(ProtocolObject::from_retained(pb_item));
+            }
+
+            let objects = NSArray::from_retained_slice(&writers);
+            pb.clearContents();
+            if !pb.writeObjects(&objects) {
+                return Err("テスト用ペーストボードへの書き込みに失敗しました".to_string());
+            }
+
+            append_legacy_filenames_to_pasteboard(pb, paths)?;
+
+            let file_url_type = unsafe { NSPasteboardTypeFileURL };
+            #[allow(deprecated)]
+            let filenames_type = unsafe { NSFilenamesPboardType };
+            let string_type = unsafe { NSPasteboardTypeString };
+
+            let pb_types: Vec<String> = pb
+                .types()
+                .map(|arr| arr.to_vec().into_iter().map(|t| t.to_string()).collect())
+                .unwrap_or_default();
+
+            let item_file_urls: Vec<String> = pb
+                .pasteboardItems()
+                .map(|items| {
+                    items
+                        .to_vec()
+                        .into_iter()
+                        .filter_map(|item| item.stringForType(file_url_type).map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let classes = NSArray::from_slice(&[NSURL::class()]);
+            let file_urls_only = NSNumber::new_bool(true);
+            let file_urls_only_obj: &AnyObject = &file_urls_only;
+            let options = NSDictionary::from_slices(
+                &[unsafe { NSPasteboardURLReadingFileURLsOnlyKey }],
+                &[file_urls_only_obj],
+            );
+            let read_url_paths: Vec<String> =
+                unsafe { pb.readObjectsForClasses_options(&classes, Some(&options)) }
+                    .map(|objs| {
+                        objs.to_vec()
+                            .into_iter()
+                            .filter_map(|obj| {
+                                let url = obj.downcast_ref::<NSURL>()?;
+                                url.path().map(|p| p.to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+            let legacy_filenames: Vec<String> = pb
+                .propertyListForType(filenames_type)
+                .and_then(|plist| plist.downcast::<NSArray>().ok())
+                .map(|arr| {
+                    arr.to_vec()
+                        .into_iter()
+                        .filter_map(|obj| obj.downcast_ref::<NSString>().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            Ok(DragPasteboardSnapshot {
+                item_file_urls,
+                read_url_paths,
+                legacy_filenames,
+                has_file_url_type: pb_types.iter().any(|t| t == &file_url_type.to_string()),
+                has_legacy_filenames_type: pb_types
+                    .iter()
+                    .any(|t| t == &filenames_type.to_string()),
+                has_plain_string_type: pb_types.iter().any(|t| t == &string_type.to_string()),
+            })
         })
     }
 }
@@ -501,16 +689,21 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn drag_source_class_registers_selectors_and_allows_copy_only_outside_app() {
+    fn drag_source_class_registers_selectors_and_allows_copy_or_generic_outside_app() {
         use objc2::sel;
         use objc2_app_kit::{NSDragOperation, NSDraggingContext};
 
-        assert_eq!(
-            macos_impl::source_operation_mask_for_context(
-                NSDraggingContext::OutsideApplication
-            ),
-            NSDragOperation::Copy
+        let outside_mask = macos_impl::source_operation_mask_for_context(
+            NSDraggingContext::OutsideApplication,
         );
+        assert_eq!(
+            outside_mask,
+            NSDragOperation::Copy | NSDragOperation::Generic
+        );
+        assert!(!outside_mask.contains(NSDragOperation::Move));
+        assert!(!outside_mask.contains(NSDragOperation::Delete));
+        assert!(!outside_mask.contains(NSDragOperation::Link));
+
         assert_eq!(
             macos_impl::source_operation_mask_for_context(
                 NSDraggingContext::WithinApplication
@@ -518,9 +711,68 @@ mod tests {
             NSDragOperation::None
         );
 
+        assert_eq!(
+            macos_impl::drag_ended_operation_name(NSDragOperation::Copy),
+            "copy"
+        );
+        assert_eq!(
+            macos_impl::drag_ended_operation_name(NSDragOperation::Generic),
+            "copy"
+        );
+        assert_eq!(
+            macos_impl::drag_ended_operation_name(
+                NSDragOperation::Copy | NSDragOperation::Generic
+            ),
+            "copy"
+        );
+        assert_eq!(
+            macos_impl::drag_ended_operation_name(NSDragOperation::None),
+            "none"
+        );
+        assert_eq!(
+            macos_impl::drag_ended_operation_name(NSDragOperation::Move),
+            "none"
+        );
+
         let cls = macos_impl::drag_source_class();
         assert!(cls.responds_to(sel!(draggingSession:sourceOperationMaskForDraggingContext:)));
         assert!(cls.responds_to(sel!(ignoreModifierKeysForDraggingSession:)));
         assert!(cls.responds_to(sel!(draggingSession:endedAtPoint:operation:)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn drag_pasteboard_provides_path_file_urls_and_legacy_filenames_without_plain_text()
+    -> Result<(), String> {
+        let base = setup_unique_dummy_dir("pasteboard")?;
+        let screenshot = base.join("スクリーンショット 2026-06-05 22.17.34.png");
+        let memo = base.join("資料 #1 (100%) & メモ.txt");
+        File::create(&screenshot).map_err(|err| err.to_string())?;
+        File::create(&memo).map_err(|err| err.to_string())?;
+
+        let expected_paths = vec![
+            screenshot.to_string_lossy().into_owned(),
+            memo.to_string_lossy().into_owned(),
+        ];
+        let snapshot = macos_impl::build_and_inspect_drag_pasteboard(&[screenshot, memo])?;
+
+        assert!(snapshot.has_file_url_type);
+        assert!(snapshot.has_legacy_filenames_type);
+        assert!(!snapshot.has_plain_string_type);
+
+        assert_eq!(snapshot.item_file_urls.len(), 2);
+        for url in &snapshot.item_file_urls {
+            assert!(url.starts_with("file:///"), "unexpected file URL: {url}");
+            assert!(
+                !url.starts_with("file:///.file/id="),
+                "unexpected file reference URL: {url}"
+            );
+        }
+        assert!(snapshot.item_file_urls[0].contains("%20"));
+        assert!(snapshot.item_file_urls[1].contains("%23"));
+
+        assert_eq!(snapshot.read_url_paths, expected_paths);
+        assert_eq!(snapshot.legacy_filenames, expected_paths);
+        Ok(())
     }
 }

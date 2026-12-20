@@ -3,6 +3,7 @@ mod clipboard;
 mod commands;
 mod drag_out;
 mod file_ops;
+mod macos_space;
 mod preview;
 mod volumes;
 mod watcher;
@@ -39,10 +40,23 @@ pub fn run() {
         .manage(watcher::FileWatcherState::new())
         .setup(|app| {
             #[cfg(target_os = "macos")]
-            if let Some(main_window) = app.get_webview_window("main")
-                && let Err(err) = configure_macos_window_appearance(&main_window)
-            {
-                eprintln!("ウィンドウ外観の設定に失敗しました: {err}");
+            if let Some(main_window) = app.get_webview_window("main") {
+                if let Err(err) = configure_macos_window_appearance(&main_window) {
+                    eprintln!("ウィンドウ外観の設定に失敗しました: {err}");
+                }
+                if let Err(err) = macos_space::configure_window_move_to_active_space(&main_window) {
+                    eprintln!("ウィンドウの仮想デスクトップ追従設定に失敗しました: {err}");
+                }
+            }
+
+            #[cfg(target_os = "macos")]
+            match macos_space::MacosSpaceWatcherState::start(app.handle()) {
+                Ok(state) => {
+                    app.manage(state);
+                }
+                Err(err) => {
+                    eprintln!("仮想デスクトップ追従監視の開始に失敗しました: {err}");
+                }
             }
 
             match volumes::VolumeWatcherState::start(app.handle()) {
@@ -84,9 +98,24 @@ pub fn run() {
             volumes::list_volumes,
             volumes::eject_volume
         ])
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(err) = result {
-        eprintln!("アプリケーション起動エラー: {err}");
-    }
+    let app = match result {
+        Ok(app) => app,
+        Err(err) => {
+            eprintln!("アプリケーション起動エラー: {err}");
+            return;
+        }
+    };
+
+    app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event
+            && let Err(err) = macos_space::handle_dock_reopen(app_handle)
+        {
+            eprintln!("Dock 再アクティブ化時のウィンドウ移動に失敗しました: {err}");
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }

@@ -19,6 +19,7 @@ import { InlineRenameInput } from "./InlineRenameInput";
 import { QuickAccessIcon } from "./QuickAccessIcon";
 
 interface SidebarProps {
+  width: number;
   quickAccess: QuickAccessEntry[];
   volumes: VolumeInfo[];
   ejectingVolumePaths: Set<string>;
@@ -366,6 +367,7 @@ function TreeNode({
 
 /** クイックアクセス・外部ストレージ・フォルダ階層ツリーを表示する左サイドバー */
 export function Sidebar({
+  width,
   quickAccess,
   volumes,
   ejectingVolumePaths,
@@ -421,6 +423,7 @@ export function Sidebar({
   return (
     <aside
       className="sidebar"
+      style={{ width: `${width}px` }}
       aria-label="ナビゲーションペイン"
       onMouseDownCapture={(event) => {
         const targetElement =

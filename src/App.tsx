@@ -30,6 +30,7 @@ import { useMarqueeSelection } from "./hooks/useMarqueeSelection";
 import { usePane } from "./hooks/usePane";
 import { useQuickAccess } from "./hooks/useQuickAccess";
 import { useShowHiddenFiles } from "./hooks/useShowHiddenFiles";
+import { useSidebarWidth } from "./hooks/useSidebarWidth";
 import { useSpringLoadedTab } from "./hooks/useSpringLoadedTab";
 import { useToast } from "./hooks/useToast";
 import { useTypeAheadSelection } from "./hooks/useTypeAheadSelection";
@@ -157,6 +158,7 @@ function App() {
   const [isResizing, setIsResizing] = useState(false);
   const [resizingColumnPaneId, setResizingColumnPaneId] =
     useState<PaneId | null>(null);
+  const [isSidebarResizing, setIsSidebarResizing] = useState(false);
   const [contextMenu, setContextMenu] = useState<AppContextMenuState | null>(
     null,
   );
@@ -669,7 +671,7 @@ function App() {
     rightPane.renamingPath !== null ||
     sidebarRenameTarget !== null;
   const isColumnResizing = resizingColumnPaneId !== null;
-  const isAnyResizing = isResizing || isColumnResizing;
+  const isAnyResizing = isResizing || isColumnResizing || isSidebarResizing;
   const isDragDisabled =
     isAnyRenaming ||
     conflictPrompt !== null ||
@@ -876,10 +878,44 @@ function App() {
     isPreviewOpen ||
     isDragging ||
     isResizing ||
+    isSidebarResizing ||
     isMarqueeSelecting ||
     isExternalDragging ||
     isDraggingOut ||
     isUndoing;
+
+  const isSidebarResizeDisabled =
+    isAnyRenaming ||
+    conflictPrompt !== null ||
+    alertDialog !== null ||
+    contextMenu !== null ||
+    openTabListPaneId !== null ||
+    isPreviewOpen ||
+    isDragging ||
+    isResizing ||
+    isColumnResizing ||
+    isMarqueeSelecting ||
+    isExternalDragging ||
+    isDraggingOut ||
+    isUndoing;
+
+  const handleSidebarResizeBeforeStart = useCallback(() => {
+    hideTooltipRef.current();
+    cancelClickRenameRef.current();
+  }, []);
+
+  const {
+    width: sidebarWidth,
+    minWidth: minSidebarWidth,
+    maxWidth: maxSidebarWidth,
+    handleResizePointerDown: handleSidebarResizePointerDown,
+    resetSidebarWidth,
+  } = useSidebarWidth({
+    isDualPane,
+    disabled: isSidebarResizeDisabled,
+    onBeforeStart: handleSidebarResizeBeforeStart,
+    onResizeStateChange: setIsSidebarResizing,
+  });
 
   const isOverlayBlocked =
     isAnyRenaming ||
@@ -3308,6 +3344,7 @@ function App() {
     >
       <div className="explorer-body">
         <Sidebar
+          width={sidebarWidth}
           quickAccess={quickAccessItems}
           volumes={volumes}
           ejectingVolumePaths={ejectingVolumePaths}
@@ -3336,6 +3373,33 @@ function App() {
           onItemContextMenu={handleSidebarContextMenu}
           onRenameCommit={handleSidebarRenameCommit}
           onRenameCancel={handleSidebarRenameCancel}
+        />
+
+        <div
+          className={[
+            "sidebar-divider",
+            isSidebarResizing ? "resizing" : "",
+            isSidebarResizeDisabled ? "disabled" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="左サイドバーの幅を調整"
+          aria-valuemin={minSidebarWidth}
+          aria-valuemax={maxSidebarWidth}
+          aria-valuenow={sidebarWidth}
+          title="ドラッグで幅を調整 / ダブルクリックで初期幅にリセット"
+          onPointerDown={handleSidebarResizePointerDown}
+          onDoubleClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (isSidebarResizeDisabled) {
+              return;
+            }
+            resetSidebarWidth();
+          }}
+          onContextMenu={(event) => event.preventDefault()}
         />
 
         <div className="pane-workspace">

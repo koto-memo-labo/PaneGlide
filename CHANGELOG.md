@@ -5,6 +5,23 @@ PaneGlide の各開発フェーズで実装した機能・改善内容の詳細�
 
 ---
 
+## Phase 25: 仮想デスクトップ（操作スペース）へのウィンドウ呼び寄せ対応
+
+- **起動時の `MoveToActiveSpace` 初期適用**: アプリ起動時にメインウィンドウへ `NSWindowCollectionBehavior::MoveToActiveSpace` を適用（排他フラグ `CanJoinAllSpaces` を除外しつつ `FullScreenPrimary` 等の既存フラグを維持、ネイティブフルスクリーン中はスキップ）し、macOS のスペース自動切替設定（auto-swoosh）が ON の環境でも元スペースへ飛ばされにくい構成を整備
+- **Dock クリックおよび `Cmd + Tab` の統一呼び寄せ**: 別の仮想デスクトップにいる状態で Dock の PaneGlide アイコンをクリックしたとき（`RunEvent::Reopen`）および `Cmd + Tab` 等でアプリをアクティブ化したとき（`NSApplicationDidBecomeActiveNotification`）に、現在のアクティブな操作スペースへウィンドウを呼び寄せて前面表示（別スペース残存時は `orderOut` → `makeKeyAndOrderFront` で再配置、再入ガード付き）
+- **エッジケースの安全なガードとテスト追加**: ネイティブフルスクリーン中・アプリ非表示中・非表示ウィンドウ・既に現在スペース上の可視ウィンドウは干渉せず `NoOp` として画面チラつきや外部ツール・D&D への副作用を防止し、最小化中は `Cmd + Tab` では維持しつつ Dock クリック時のみ現在スペースへ復帰（純粋ロジック関数のユニットテスト 7 件を追加）
+
+## Phase 24: 左サイドバーの幅リサイズと永続化
+
+- **左サイドバー境界リサイズハンドルと初期幅リセット**: 左サイドバーとメインペイン領域（ワークスペース）の境界に、既存の 2画面分割・列幅リサイズハンドルと統一感のあるリサイズハンドル（`role="separator"` / `aria-orientation="vertical"`、カーソル `col-resize`、ライト／ダーク両テーマ対応のホバー・ドラッグ時アクセント表示）を配置し、ポインターイベントによるリアルタイム幅調整およびダブルクリックでの初期幅（`220px`）リセットに対応
+- **幅制約・動的最大幅クランプ・永続化**: 専用フック（`useSidebarWidth.ts`）により `160px`〜`480px` の幅制約と `localStorage`（`paneglide:sidebar-width:v1`）への安全な永続化（例外捕捉・非有限数や不正値の初期幅フォールバック・範囲クランプ）を実装。ウィンドウ `resize` や 1画面／2画面切替時にはメインペイン側へ最低幅（1画面 `320px`／2画面 `480px`）を確保するよう動的最大幅でクランプしつつ、ユーザーの希望幅を破壊せずウィンドウ拡大や 1画面復帰時に復元（最小幅でもサイドバー内省略表示・`⏏` ボタン・スクロール・インラインリネーム・`ExternalDropIndicator` の崩れを防止）
+- **既存機能との排他制御・誤爆防止**: サイドバー幅リサイズを `isAnyResizing` へ統合し、リサイズ中のテキスト選択抑止・`col-resize` カーソル統一・D&D／外部ドロップ／外部ドラッグアウト／矩形選択／ツールチップ／文字クリックリネーム／メニュー／タブ一覧／各種ショートカット抑止およびファイル監視保留（`isWatcherDeferred`）を適用。逆にリネーム・ダイアログ・メニュー・D&D・矩形選択・他リサイズ・アンドゥ中は開始無効かつ `.sidebar-divider.disabled` への `pointer-events: none` 適用により境界付近のドロップ判定や操作を妨げないよう制御
+
+## Phase 23: 外部アプリへのドラッグアウト互換性改善
+
+- **外部アプリ向け操作マスクの拡張（常時コピー安全性の維持）**: `NSDraggingSource`（`drag_out.rs`）の `NSDraggingContext::OutsideApplication` に対する許可操作マスクを `NSDragOperation::Copy | NSDragOperation::Generic` へ拡張し、Gemini アプリ等の WebView / Chromium / Electron / SwiftUI 系ドロップ受け手との互換性を改善（`Move` / `Delete` / `Link` は引き続き禁止し、`ignoreModifierKeysForDraggingSession:` の `true` 維持により常時コピー扱いの安全性を確保、`WithinApplication` の `NSDragOperation::None` による自己ドロップ抑止も維持、終了時は `Copy` / `Generic` の双方を `"copy"` として通知）
+- **ドラッグ用ペーストボードの型・URL 形式補完**: `NSURL::fileURLWithPath` の `absoluteString()`（`file:///...` 形式の絶対パス URL、日本語・空白・記号のパーセントエンコード対応）を `NSPasteboardItem` の `NSPasteboardTypeFileURL`（`public.file-url`）へ明示設定して File Reference URL（`file:///.file/id=...`）による受け手側拒否を回避するとともに、`session.draggingPasteboard` へ `NSFilenamesPboardType`（POSIX パス配列）を `addTypes:owner:` + `setPropertyList:forType:` で非破壊・ベストエフォート補完（`NSPasteboardTypeString` は未設定とし入力欄へのパス文字列誤ペーストを防止、関連ユニットテストを追加）
+
 ## Phase 22: macOS アプリケーションバンドル（`.app`）の起動挙動改善
 
 - **`.app` バンドルのアプリ起動統一**: ファイル一覧上で末尾が `.app` のディレクトリ（`isAppBundle` による大文字・小文字非区別および `".app"` 単独除外判定）に対し、ダブルクリック（修飾キーなし）・`Enter` キー（単一選択時）・行の右クリックメニュー「開く (`Enter`)」を実行した際、フォルダ内へ遷移せず既存の `open_file`（macOS `open` コマンド）でアプリケーションとして起動するよう改善（起動失敗時は既存のファイル起動エラーと同様にエラーバナーへ表示、クイックプレビューモーダルの「既定アプリで開く」からも問題なく起動可能）
